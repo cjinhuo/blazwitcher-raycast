@@ -1,11 +1,11 @@
 import type { SearchResult, Source } from "../types";
 
-/** 对齐 Chrome 扩展：保留所有标签，再按标题或完整 URL 合并书签与历史。 */
+/** 对齐 Chrome 扩展：保留所有标签，再按标题或完整 URL 合并历史与书签。 */
 export function deduplicateResults(results: SearchResult[]): SearchResult[] {
   const titles = new Set<string>();
   const urls = new Set<string>();
   const retained = new Set<SearchResult>();
-  const sources: Source[] = ["tab", "bookmark", "history"];
+  const sources: Source[] = ["tab", "history", "bookmark"];
   for (const source of sources) {
     for (const result of results) {
       const entry = result.entry;

@@ -66,7 +66,7 @@ export async function readBookmarks(
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        warnings.push(`${profile.name}: Could not read ${file}`);
+        warnings.push(`Could not read ${file}`);
     }
   }
   return { entries, warnings };

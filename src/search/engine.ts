@@ -1,9 +1,16 @@
 import {
   createSearcher,
   isStrictnessSatisfied,
+  search as searchText,
   type Searcher,
 } from "text-search-engine";
-import type { BrowserEntry, Scope, SearchResult, Source } from "../types";
+import type {
+  BrowserEntry,
+  Range,
+  Scope,
+  SearchResult,
+  Source,
+} from "../types";
 import { FullUrlSearchIndex } from "./full-url-engine";
 import { normalizeRanges } from "./highlight";
 import { letterMask } from "./letter-mask";
@@ -105,18 +112,62 @@ export class SearchIndex {
     );
   }
 
-  private match(row: IndexedEntry, query: string) {
+  private match(
+    row: IndexedEntry,
+    query: string,
+  ):
+    | {
+        hitRanges: Range[];
+        fieldHitRanges: { title: Range[]; host: Range[] };
+      }
+    | undefined {
     let searcher = this.searchers.get(row);
     if (!searcher) {
-      searcher = createSearcher([row], {
-        getFields: ({ title, host }) => ({ title, host }),
-        mergeSpaces: true,
-        isCharConsecutive: this.options.enableConsecutiveSearch,
-      });
       const length = row.title.length + row.host.length;
       if (this.cachedTextLength + length <= MAX_CACHED_TEXT_LENGTH) {
+        searcher = createSearcher([row], {
+          getFields: ({ title, host }) => ({ title, host }),
+          mergeSpaces: true,
+          isCharConsecutive: this.options.enableConsecutiveSearch,
+        });
         this.searchers.set(row, searcher);
         this.cachedTextLength += length;
+      } else {
+        const lowerTitle = row.title.toLocaleLowerCase();
+        const lowerHost = row.host.toLocaleLowerCase();
+        if (
+          lowerTitle.length === row.title.length &&
+          lowerHost.length === row.host.length
+        ) {
+          const hitRanges = searchText(`${lowerTitle}${lowerHost}`, query, {
+            strictCase: true,
+            mergeSpaces: true,
+            isCharConsecutive: this.options.enableConsecutiveSearch,
+          });
+          if (!hitRanges) return undefined;
+          const titleEnd = row.title.length - 1;
+          const hostStart = row.title.length;
+          const hostEnd = hostStart + row.host.length - 1;
+          const titleRanges: Range[] = [];
+          const hostRanges: Range[] = [];
+          for (const [start, end] of hitRanges) {
+            const ts = Math.max(start, 0);
+            const te = Math.min(end, titleEnd);
+            if (ts <= te) titleRanges.push([ts, te]);
+            const hs = Math.max(start, hostStart) - hostStart;
+            const he = Math.min(end, hostEnd) - hostStart;
+            if (hs <= he) hostRanges.push([hs, he]);
+          }
+          return {
+            hitRanges,
+            fieldHitRanges: { title: titleRanges, host: hostRanges },
+          };
+        }
+        searcher = createSearcher([row], {
+          getFields: ({ title, host }) => ({ title, host }),
+          mergeSpaces: true,
+          isCharConsecutive: this.options.enableConsecutiveSearch,
+        });
       }
     }
     return searcher.search(query)[0];

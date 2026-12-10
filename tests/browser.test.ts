@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
@@ -20,6 +20,7 @@ import {
 } from "../src/browser/chrome-scripts";
 import type { Profile } from "../src/types";
 import { querySnapshot } from "../src/browser/sqlite";
+import { readTabGroups } from "../src/browser/tab-groups";
 
 test("Chrome 独占锁下读取稳定副本，源事务保持不变", () =>
   withProfile(async (profile) => {
@@ -264,3 +265,65 @@ test("replaced Chrome executable gets a restart-specific explanation", () => {
   assert.match(message, /Recheck Tab Access/);
   assert.doesNotMatch(message, /Allow |permissions/);
 });
+
+function buildSnssSession(tabId: number, groupTitle: string, colorIndex = 1) {
+  const groupId = Buffer.alloc(16, 0xab);
+  const titleBuf = Buffer.from(groupTitle, "utf16le");
+  const alignedTitleLen = (titleBuf.length + 3) & ~3;
+  const metaPayload = Buffer.alloc(24 + alignedTitleLen + 4);
+  metaPayload.writeUInt32LE(metaPayload.length - 4, 0);
+  groupId.copy(metaPayload, 4);
+  metaPayload.writeUInt32LE(groupTitle.length, 20);
+  titleBuf.copy(metaPayload, 24);
+  metaPayload.writeUInt32LE(colorIndex, 24 + alignedTitleLen);
+
+  const assignPayload = Buffer.alloc(32);
+  assignPayload.writeInt32LE(tabId, 0);
+  groupId.copy(assignPayload, 8);
+  assignPayload[24] = 1;
+
+  const frame = (cmd: number, payload: Buffer) => {
+    const header = Buffer.alloc(3);
+    header.writeUInt16LE(payload.length + 1, 0);
+    header[2] = cmd;
+    return Buffer.concat([header, payload]);
+  };
+  const header = Buffer.alloc(8);
+  header.write("SNSS", 0, "ascii");
+  header.writeUInt32LE(3, 4);
+  return Buffer.concat([
+    header,
+    frame(27, metaPayload),
+    frame(25, assignPayload),
+  ]);
+}
+
+test("readTabGroups 过滤过期会话并让最新会话在同 tabId 碰撞时确定性胜出", () =>
+  withProfile(async (root) => {
+    const oldProfile = {
+      id: "Default",
+      name: "Old",
+      path: path.join(root.path, "Default"),
+    };
+    const newProfile = {
+      id: "Profile 1",
+      name: "New",
+      path: path.join(root.path, "Profile 1"),
+    };
+    await mkdir(path.join(oldProfile.path, "Sessions"), { recursive: true });
+    await mkdir(path.join(newProfile.path, "Sessions"), { recursive: true });
+    const oldFile = path.join(oldProfile.path, "Sessions", "Session_1");
+    const newFile = path.join(newProfile.path, "Sessions", "Session_2");
+    await writeFile(oldFile, buildSnssSession(42, "Stale Group", 1));
+    await writeFile(newFile, buildSnssSession(42, "Active Group", 2));
+    await utimes(oldFile, new Date(1000), new Date(1000));
+    await utimes(newFile, new Date(5000), new Date(5000));
+
+    // 不论传入顺序，更新的会话始终覆盖旧会话。
+    const merged = await readTabGroups([newProfile, oldProfile]);
+    assert.equal(merged.get("42")?.title, "Active Group");
+
+    // minModifiedMs 过滤掉早于阈值的陈旧会话。
+    const filtered = await readTabGroups([oldProfile], 3000);
+    assert.equal(filtered.size, 0);
+  }));

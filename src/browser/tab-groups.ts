@@ -85,38 +85,60 @@ export function parseTabGroups(buffer: Buffer): Map<string, ChromeTabGroup> {
   return result;
 }
 
-async function latestSession(profile: Profile) {
+async function latestSession(profile: Profile, minModifiedMs?: number) {
   const directory = path.join(profile.path, "Sessions");
   const names = (await readdir(directory)).filter((name) =>
     name.startsWith("Session_"),
   );
-  const files = await Promise.all(
-    names.map(async (name) => {
-      const file = path.join(directory, name);
-      return { file, modified: (await stat(file)).mtimeMs };
-    }),
+  const files = (
+    await Promise.all(
+      names.map(async (name) => {
+        const file = path.join(directory, name);
+        try {
+          const modified = (await stat(file)).mtimeMs;
+          if (minModifiedMs !== undefined && modified < minModifiedMs)
+            return undefined;
+          return { file, modified };
+        } catch {
+          // 会话文件可能在 readdir 与 stat 之间被浏览器轮换删除，单文件跳过不影响其余文件。
+          return undefined;
+        }
+      }),
+    )
+  ).filter(
+    (item): item is { file: string; modified: number } => item !== undefined,
   );
-  return files.sort((a, b) => b.modified - a.modified)[0]?.file;
+  return files.sort((a, b) => b.modified - a.modified)[0];
 }
 
 export async function readTabGroups(
   profiles: Profile[],
+  minModifiedMs?: number,
 ): Promise<Map<string, ChromeTabGroup>> {
   const profileGroups = await Promise.all(
-    profiles.map(async (profile): Promise<Map<string, ChromeTabGroup>> => {
-      try {
-        const session = await latestSession(profile);
-        return session
-          ? parseTabGroups(await readFile(session))
-          : new Map<string, ChromeTabGroup>();
-      } catch {
-        // 标签组只是补充信息，配置缺失或 Chrome 正在轮换会话时不影响标签搜索。
-        return new Map<string, ChromeTabGroup>();
-      }
-    }),
+    profiles.map(
+      async (
+        profile,
+      ): Promise<{ modified: number; groups: Map<string, ChromeTabGroup> }> => {
+        try {
+          const session = await latestSession(profile, minModifiedMs);
+          return session
+            ? {
+                modified: session.modified,
+                groups: parseTabGroups(await readFile(session.file)),
+              }
+            : { modified: -1, groups: new Map<string, ChromeTabGroup>() };
+        } catch {
+          // 标签组只是补充信息，配置缺失或 Chrome 正在轮换会话时不影响标签搜索。
+          return { modified: -1, groups: new Map<string, ChromeTabGroup>() };
+        }
+      },
+    ),
   );
+  // 按会话更新时间从旧到新合并，多配置若出现同 tabId，由最新活跃会话确定性胜出。
+  profileGroups.sort((a, b) => a.modified - b.modified);
   const result = new Map<string, ChromeTabGroup>();
-  for (const groups of profileGroups)
+  for (const { groups } of profileGroups)
     for (const [tabId, group] of groups) result.set(tabId, group);
   return result;
 }

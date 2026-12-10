@@ -1,5 +1,15 @@
-import { createSearcher, type Searcher } from "text-search-engine";
-import type { BrowserEntry, Scope, SearchResult, Source } from "../types";
+import {
+  createSearcher,
+  search as searchText,
+  type Searcher,
+} from "text-search-engine";
+import type {
+  BrowserEntry,
+  Range,
+  Scope,
+  SearchResult,
+  Source,
+} from "../types";
 import { normalizeRanges } from "./highlight";
 import { letterMask } from "./letter-mask";
 import { deduplicateResults } from "./deduplicate";
@@ -61,25 +71,85 @@ export class FullUrlSearchIndex {
     scope: FieldScope,
     query: string,
     fallbackQuery: string,
-  ) {
+    lowerTitle: string,
+  ):
+    | {
+        hitRanges: Range[];
+        fieldHitRanges: { title: Range[]; url: Range[] };
+      }
+    | undefined {
     const cached = this.searchers.get(row);
     let searcher = cached?.[scope];
     if (!searcher) {
-      searcher = createSearcher([row], {
-        getFields: ({ title, url }) => ({
-          title,
-          separator: scope === "all" ? "\n" : "",
-          url: scope === "all" ? url : "",
-        }),
-        mergeSpaces: false,
-        isCharConsecutive: this.options.enableConsecutiveSearch,
-      });
-      // SDK 在实例内保留拼音映射；限制缓存文本总长，避免长 URL 无界累积。
       const length =
         row.title.length + (scope === "all" ? 1 + row.url.length : 0);
       if (this.cachedTextLength + length <= MAX_CACHED_TEXT_LENGTH) {
+        searcher = createSearcher([row], {
+          getFields: ({ title, url }) => ({
+            title,
+            separator: scope === "all" ? "\n" : "",
+            url: scope === "all" ? url : "",
+          }),
+          mergeSpaces: false,
+          isCharConsecutive: this.options.enableConsecutiveSearch,
+        });
+        // SDK 在实例内保留拼音映射；限制缓存文本总长，避免长 URL 无界累积。
         this.searchers.set(row, { ...cached, [scope]: searcher });
         this.cachedTextLength += length;
+      } else {
+        // 缓存满额时，对无大小写长度展开的常见文本直接走无包装轻量匹配，避免 2 万条查询产生大量短命 Searcher 分配导致 GC 抖动。
+        const lowerUrl =
+          scope === "all" ? row.url.toLocaleLowerCase() : undefined;
+        const canDirectMatch =
+          lowerTitle.length === row.title.length &&
+          (scope === "title" || lowerUrl!.length === row.url.length);
+        if (canDirectMatch) {
+          const text =
+            scope === "title" ? lowerTitle : `${lowerTitle}\n${lowerUrl!}`;
+          const searchOption = {
+            strictCase: true,
+            mergeSpaces: false,
+            isCharConsecutive: this.options.enableConsecutiveSearch,
+          };
+          const hitRanges =
+            searchText(text, query, searchOption) ??
+            (fallbackQuery !== query
+              ? searchText(text, fallbackQuery, searchOption)
+              : undefined);
+          if (!hitRanges) return undefined;
+          if (scope === "title") {
+            return {
+              hitRanges,
+              fieldHitRanges: { title: hitRanges, url: [] },
+            };
+          }
+          const titleEnd = row.title.length - 1;
+          const urlStart = row.title.length + 1;
+          const urlEnd = urlStart + row.url.length - 1;
+          const titleRanges: Range[] = [];
+          const urlRanges: Range[] = [];
+          for (const [start, end] of hitRanges) {
+            const ts = Math.max(start, 0);
+            const te = Math.min(end, titleEnd);
+            if (ts <= te) titleRanges.push([ts, te]);
+            const us = Math.max(start, urlStart) - urlStart;
+            const ue = Math.min(end, urlEnd) - urlStart;
+            if (us <= ue) urlRanges.push([us, ue]);
+          }
+          return {
+            hitRanges,
+            fieldHitRanges: { title: titleRanges, url: urlRanges },
+          };
+        }
+        searcher = createSearcher([row], {
+          getFields: ({ title, url }) => ({
+            title,
+            separator: scope === "all" ? "\n" : "",
+            url: scope === "all" ? url : "",
+          }),
+          mergeSpaces: false,
+          isCharConsecutive: this.options.enableConsecutiveSearch,
+        });
       }
     }
     // 原顺序失败时只重试一次，防止短词先占用长词；仍由原引擎保证位置不重复。
@@ -126,8 +196,8 @@ export class FullUrlSearchIndex {
       // 完整标题命中优先，网址的字面命中不能遮掉标题的拼音相关度。
       const lowerTitle = row.title.toLocaleLowerCase();
       const hit =
-        this.match(row, "title", normalized, fallbackQuery) ??
-        this.match(row, "all", normalized, fallbackQuery);
+        this.match(row, "title", normalized, fallbackQuery, lowerTitle) ??
+        this.match(row, "all", normalized, fallbackQuery, lowerTitle);
       if (!hit) continue;
       const ranges = normalizeRanges(
         hit.hitRanges,

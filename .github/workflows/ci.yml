@@ -19,6 +19,7 @@ jobs:
       matrix:
         node:
           - "22.22.2"
+          - "24"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

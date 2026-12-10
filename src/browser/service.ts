@@ -3,7 +3,6 @@ import { discoverProfiles } from "./profiles";
 import { readBookmarks } from "./bookmarks";
 import { readHistory } from "./history";
 import { SearchIndex } from "../search/engine";
-import { deduplicateResults } from "../search/deduplicate";
 import type { StartupPreviewCache } from "./preview-cache";
 import {
   isScope,
@@ -117,6 +116,41 @@ export class BrowserService {
     return this.load();
   }
 
+  /** 仅重试标签页读取，保留已加载的书签和历史记录。 */
+  async recheckTabs() {
+    const generation = this.generation;
+    const options = this.options;
+    if (options.scope !== "all" && options.scope !== "tab") return;
+    this.states.tab = { ...this.states.tab, loading: true, warnings: [] };
+    this.changed();
+    try {
+      const result = await this.io.readTabs(
+        options.includeIncognito,
+        this.profiles.length ? this.profiles : undefined,
+      );
+      if (generation !== this.generation) return;
+      this.entries.tab = result.tabs;
+      this.states.tab = {
+        count: result.tabs.length,
+        loading: false,
+        warnings: result.running
+          ? []
+          : [
+              "Chrome is not running. Start it and reopen the command to load tabs.",
+            ],
+      };
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.entries.tab = [];
+      this.states.tab = {
+        count: 0,
+        loading: false,
+        warnings: [describeError(error)],
+      };
+    }
+    this.changed("tab");
+  }
+
   clearPreviewCache() {
     this.previewEpoch++;
     const cleared = this.previews?.clear() ?? true;
@@ -158,10 +192,23 @@ export class BrowserService {
         warnings: [],
       };
     this.changed();
+    const wantsFiles = wanted.some((s) => s !== "tab");
+    const discoveredProfiles = wantsFiles
+      ? this.io.discoverProfiles()
+      : undefined;
     const loadTabs = async () => {
       if (!wanted.includes("tab")) return;
       try {
-        const result = await this.io.readTabs(options.includeIncognito);
+        const knownProfiles = discoveredProfiles
+          ? await discoveredProfiles
+              .then(({ profiles }) => profiles)
+              .catch(() => undefined)
+          : undefined;
+        if (!live()) return;
+        const result = await this.io.readTabs(
+          options.includeIncognito,
+          knownProfiles,
+        );
         if (!live()) return;
         this.entries.tab = result.tabs;
         this.states.tab = {
@@ -185,9 +232,9 @@ export class BrowserService {
       this.changed("tab");
     };
     const loadFiles = async () => {
-      if (!wanted.some((s) => s !== "tab")) return;
+      if (!discoveredProfiles) return;
       try {
-        const found = await this.io.discoverProfiles();
+        const found = await discoveredProfiles;
         if (!live()) return;
         this.profiles = found.profiles;
         const next = this.profileId;
@@ -343,10 +390,10 @@ export class BrowserService {
     const key = JSON.stringify([
       this.version,
       this.options.searchStrategy,
-      scope,
+      searchScope,
       request.query,
     ]);
-    const matches =
+    const results =
       this.cache?.key === key
         ? this.cache.results
         : await this.index.search(
@@ -356,13 +403,6 @@ export class BrowserService {
           );
     if (token !== this.searchToken || request.version !== this.version)
       throw new Error("STALE_RESULT");
-    // 默认策略在索引内按 Chrome 规则对所有 scope 去重与截断；增强模式保留旧行为。
-    const results =
-      this.cache?.key === key ||
-      scope !== "all" ||
-      this.options.searchStrategy !== "full-url"
-        ? matches
-        : deduplicateResults(matches);
     this.cache = { key, results, requestId: request.requestId };
     return {
       requestId: request.requestId,

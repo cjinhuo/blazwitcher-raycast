@@ -87,6 +87,7 @@ export const useBrowserSearch = () => ({
   snapshot,
   searching: false,
   service: {
+    recheckTabs: () => refresh(),
     refresh: () => refresh(),
     snapshot: () => snapshot,
     entry: ({ id }: { id: string }) => {
