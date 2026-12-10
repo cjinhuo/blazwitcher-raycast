@@ -4,7 +4,7 @@ import { before, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { SearchPage } from "../src/browser/service-types";
+import type { DataSnapshot, SearchPage } from "../src/browser/service-types";
 import type { BrowserEntry, Scope } from "../src/types";
 import { effectiveShortcuts } from "../src/shortcuts";
 import { previewImages, previewMatches } from "./fixtures/preview-images";
@@ -48,7 +48,12 @@ export const Toast = { Style: { Success: "success", Failure: "failure" } };
 export const Clipboard = { copy: async () => {} };
 export const closeMainWindow = async () => {};
 export const openExtensionPreferences = async () => {};
-export const showToast = async () => {};
+const recheckToast = {
+  style: "",
+  title: "",
+  message: undefined as string | undefined,
+};
+export const showToast = async () => recheckToast;
 export const captureChromeContext = async () => null;
 export const getPreferenceValues = (): Preferences => ({
   searchStrategy: "chrome",
@@ -67,6 +72,11 @@ export const useShortcuts = () => ({
 });
 export const useFavicons = () => undefined;
 let page: SearchPage | undefined;
+let snapshot: DataSnapshot | undefined;
+let refreshReads = 0;
+let refresh: () => Promise<void> = async () => {
+  refreshReads++;
+};
 let previewEntry: BrowserEntry | undefined;
 export const usePagePreview = (entry: BrowserEntry | undefined) => {
   previewEntry = entry;
@@ -74,8 +84,11 @@ export const usePagePreview = (entry: BrowserEntry | undefined) => {
 };
 export const useBrowserSearch = () => ({
   page,
+  snapshot,
   searching: false,
   service: {
+    refresh: () => refresh(),
+    snapshot: () => snapshot,
     entry: ({ id }: { id: string }) => {
       const entry = page?.results.find(
         (result) => result.entry.id === id,
@@ -137,6 +150,7 @@ function results(
 }
 
 async function mount(t: TestContext) {
+  snapshot = undefined;
   page = results(["first", "second", "third"]);
   let renderer!: ReactTestRenderer;
   await act(async () => {
@@ -229,4 +243,44 @@ test("expanded preview follows the selected result's title and URL matches", asy
     ["ond"],
     [],
   ]);
+});
+
+test("tab warning offers a real recheck with empty results and reports its outcome", async (t) => {
+  const ui = await mount(t);
+  page = results([]);
+  snapshot = {
+    version: 1,
+    profiles: [],
+    profileId: "",
+    states: {
+      tab: { count: 0, loading: false, warnings: ["Chrome needs a restart."] },
+      bookmark: { count: 10, loading: false, warnings: [] },
+      history: { count: 20, loading: false, warnings: [] },
+    },
+  };
+  refreshReads = 0;
+  refresh = async () => {
+    refreshReads++;
+  };
+  await ui.update();
+  const action = () =>
+    ui.renderer.root
+      .findAllByType(Action)
+      .find((item) => item.props.title === "Recheck Tab Access");
+  assert.ok(action(), "the source warning must offer a recheck");
+  await act(async () => action()!.props.onAction());
+  assert.equal(refreshReads, 1);
+  assert.equal(recheckToast.title, "Tab Access Still Unavailable");
+  assert.equal(recheckToast.message, "Chrome needs a restart.");
+  assert.equal(snapshot.states.history.count, 20);
+
+  refresh = async () => {
+    refreshReads++;
+    snapshot!.states.tab.warnings = [];
+  };
+  await act(async () => action()!.props.onAction());
+  assert.equal(refreshReads, 2);
+  assert.equal(recheckToast.title, "Tab Access Restored");
+  await ui.update();
+  assert.equal(action(), undefined);
 });

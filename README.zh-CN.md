@@ -8,7 +8,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-在 Raycast 中打开 **Search Browser** 命令，即可在一个列表中搜索标签页、书签和历史记录。
+从 Raycast Store 安装后，运行 **Search Browser**。输入标题、拼音、首字母或域名片段，按 `Enter` 回到想找的页面。[安装 Blazwitcher](https://www.raycast.com/julian0197/blazwitcher)
 
 ![在 Raycast 中搜索浏览器](media/search-overview.png)
 
@@ -143,7 +143,12 @@ JXA 通过 macOS 的 `osascript` 执行，与 AppleScript 使用同一套自动�
 
 ### Chrome 多配置与本地启动缓存
 
-书签和历史初始读取 Chrome 最近使用的配置。打开动作菜单 → **Switch Chrome Profile**，可以选择某个配置，或选 **All Profiles** 搜索全部配置。这个选择只在当前命令内生效；重新打开命令时，会再次采用 Chrome 最近使用的配置。标签页始终来自所有可读取的 Chrome 窗口，不受这个选择影响。
+打开 **Actions → Switch Chrome Profile** 选择某个 Profile 或 **All Profiles**。每次打开命令时默认采用 Chrome 最近使用的 Profile，本次选择持续到关闭命令。
+
+| 来源         | 当前 Profile 行为                                                                |
+| ------------ | -------------------------------------------------------------------------------- |
+| 已打开标签页 | 搜索所有可读取的 Chrome 窗口，按标签 ID 切回选中的页面。                         |
+| 书签和历史   | 搜索选定的 Profile 或 **All Profiles**，按 `Enter` 在记录所属的 Profile 中打开。 |
 
 新安装默认读取最近 **14 天、最多 1,000 条**历史记录，两个值都可以在扩展设置中调整；读取上限最高 **100,000 条**，天数填 **0** 表示不限日期。搜索全部配置时，合并后的历史总量也受读取上限约束。已有用户保存的配置继续保留。无痕标签页默认排除，需要时可以在扩展设置中开启。
 
@@ -153,20 +158,22 @@ JXA 通过 macOS 的 `osascript` 执行，与 AppleScript 使用同一套自动�
 
 ## 安装与开始使用
 
-从 [Raycast Store 安装 Blazwitcher](https://www.raycast.com/julian0197/blazwitcher)。
-
-需要 **macOS**、**Google Chrome** 和 **Raycast**。使用前请先启动一次 Chrome。
-
-安装完成后，打开 Raycast，搜索 `Blazwitcher`，运行 **Search Browser**。命令与菜单采用美式英语，中文网页标题与中文／拼音搜索输入不受影响。
+从 Raycast Store 安装即可使用，需要 **macOS**、**Google Chrome** 和 **Raycast**。先启动 Chrome 至少一次，再打开 Raycast，搜索 `Blazwitcher` 并运行 **Search Browser**。[安装 Blazwitcher](https://www.raycast.com/julian0197/blazwitcher)
 
 1. 输入标题、拼音、首字母或域名片段。
 2. 用 `↑` / `↓` 选择结果。
 3. 按 `Enter` 打开或切换页面，按 `⌘K` 查看更多动作。
 4. 需要正文预览时，在 Chrome 中安装并启用官方 [Raycast Browser Extension](https://www.raycast.com/browser-extension)，然后选中已打开的标签页，按 `⌘D`。
 
-### 从源码安装（开发者）
+可以在 **Raycast Settings → Extensions → Blazwitcher → Search Browser** 中设置启动快捷键或别名。命令和菜单使用美式英语，支持中文网页标题与中文／拼音搜索输入。
 
-除上述要求外，还需要 **Node.js 22.22.2 或更新版本**。
+### macOS 自动化授权
+
+首次操作标签页时，macOS 可能询问是否允许 **Raycast 控制 Google Chrome**，用于本地脚本读取和切换标签页。如果曾拒绝，可到“系统设置 → 隐私与安全性 → 自动化”，在 Raycast 下启用 Google Chrome，再重新打开命令。
+
+### 从源码运行
+
+开发需要 **Node.js 22.22.2 或更新版本**。
 
 ```bash
 git clone https://github.com/cjinhuo/blazwitcher-raycast.git
@@ -175,11 +182,11 @@ npm ci
 npm run dev
 ```
 
-`npm run dev` 会导入扩展并监听代码变化。导入完成后按 `Ctrl+C` 停止监听，已安装的命令仍可使用。更新时重新执行 `git pull`、`npm ci`、`npm run dev`。更多配置与排查步骤见 [贡献指南](CONTRIBUTING.md)。
+`npm run dev` 会导入扩展并监听代码变化。导入完成后按 `Ctrl+C` 停止监听。更新源码安装时，重新执行 `git pull`、`npm ci`、`npm run dev`。更多配置与排查步骤见贡献指南。[贡献指南](CONTRIBUTING.md)
 
-### macOS 自动化授权
+## 多浏览器支持设计
 
-首次操作标签页时，macOS 可能询问是否允许 **Raycast 控制 Google Chrome**，用于本地脚本读取和切换标签页。如果曾拒绝，可到“系统设置 → 隐私与安全性 → 自动化”，在 Raycast 下启用 Google Chrome，再重新打开命令。
+下一项功能计划支持同时搜索选中的浏览器和 Profile，并在每条结果旁展示来源。首版优先支持 ego lite 的多个 Space，以及 Google Chrome 的多个 Profile。方案说明了如何验证跨 Space 的标签跳转，以及首次打开时如何分批加载结果。当前已发布版本支持 macOS 上的 Google Chrome。[技术方案与开源参考](docs/多浏览器技术方案.md)
 
 ## 功能边界与隐私
 

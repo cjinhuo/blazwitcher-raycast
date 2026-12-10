@@ -36,6 +36,7 @@ export function BrowserActions({
   scope,
   selectScope,
   previewActions,
+  recheckTabs,
   children,
 }: {
   entry?: BrowserEntry;
@@ -45,6 +46,7 @@ export function BrowserActions({
   scope: Scope;
   selectScope: (scope: Scope) => void;
   previewActions?: ActionPanel.Section.Props["children"];
+  recheckTabs?: () => Promise<void>;
   children?: ActionPanel.Section.Props["children"];
 }) {
   const execute = async (kind: ResultActionKind) => {
@@ -82,6 +84,15 @@ export function BrowserActions({
             />
           ))}
           {previewActions}
+        </ActionPanel.Section>
+      )}
+      {recheckTabs && (
+        <ActionPanel.Section>
+          <Action
+            title="Recheck Tab Access"
+            icon={Icon.ArrowClockwise}
+            onAction={recheckTabs}
+          />
         </ActionPanel.Section>
       )}
       <ActionPanel.Section title="Search Sources">

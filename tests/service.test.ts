@@ -227,3 +227,25 @@ for (const selectedId of ["Profile 1", "all"])
       selectedId === "all" ? [profile.id, workProfile.id] : [workProfile.id],
     );
   });
+
+test("rechecking failed tabs keeps other sources and clears the warning on recovery", async () => {
+  let reads = 0;
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readTabs: async () => {
+      if (++reads < 3) throw new Error("CHROME_RESTART_REQUIRED");
+      return { running: true, tabs: [tab] };
+    },
+  });
+  await service.configure(defaultBrowserOptions);
+  await service.refresh();
+  assert.equal(reads, 2);
+  const failed = service.snapshot();
+  assert.match(failed.states.tab.warnings[0], /app files changed/);
+  assert.equal(failed.states.bookmark.count, 1);
+  assert.equal(failed.states.history.count, 1);
+  await service.refresh();
+  assert.equal(reads, 3);
+  assert.deepEqual(service.snapshot().states.tab.warnings, []);
+  assert.equal(service.snapshot().states.tab.count, 1);
+});

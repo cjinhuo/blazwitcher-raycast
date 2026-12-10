@@ -9,19 +9,24 @@ import {
 } from "./chrome-scripts";
 import { discoverProfiles, isProfileId } from "./profiles";
 import { readTabGroups } from "./tab-groups";
+import { diagnoseChromeAutomationError } from "./chrome-automation";
 
 const executeFile = promisify(execFile);
 
 async function runJxa(script: string, args: string[]) {
-  const { stdout } = await executeFile(
-    "/usr/bin/osascript",
-    ["-l", "JavaScript", "-e", script, ...args],
-    {
-      timeout: 15000,
-      maxBuffer: 8 * 1024 * 1024,
-    },
-  );
-  return stdout.trim();
+  try {
+    const { stdout } = await executeFile(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", script, ...args],
+      {
+        timeout: 15000,
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    );
+    return stdout.trim();
+  } catch (error) {
+    throw await diagnoseChromeAutomationError(error);
+  }
 }
 
 export async function readTabs(
@@ -104,8 +109,10 @@ export async function navigateTo(entry: BrowserEntry) {
 
 export function describeError(error: unknown, application = "Raycast"): string {
   const message = error instanceof Error ? error.message : String(error);
+  if (message.includes("CHROME_RESTART_REQUIRED"))
+    return "Chrome's app files changed while it was running. Restart Chrome, then choose Recheck Tab Access.";
   if (message.includes("-1743"))
-    return `Allow ${application} to control Google Chrome in System Settings → Privacy & Security → Automation.`;
+    return `Could not access Chrome through macOS Automation. Check ${application} → Google Chrome in System Settings → Privacy & Security → Automation, then choose Recheck Tab Access.`;
   if (message.includes("TARGET_WINDOW_NOT_FOUND"))
     return "The Chrome window captured when this command opened has been closed. Reopen the command and try again.";
   if (message.includes("TARGET_TAB_NOT_FOUND"))
