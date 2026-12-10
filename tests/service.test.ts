@@ -228,24 +228,64 @@ for (const selectedId of ["Profile 1", "all"])
     );
   });
 
-test("rechecking failed tabs keeps other sources and clears the warning on recovery", async () => {
-  let reads = 0;
+test("rechecking failed tabs keeps other sources and clears the warning on recovery without rereading files", async () => {
+  let tabReads = 0;
+  let bookmarkReads = 0;
+  let historyReads = 0;
   const service = new BrowserService(() => {}, {
     ...readers,
     readTabs: async () => {
-      if (++reads < 3) throw new Error("CHROME_RESTART_REQUIRED");
+      if (++tabReads < 3) throw new Error("CHROME_RESTART_REQUIRED");
       return { running: true, tabs: [tab] };
+    },
+    readBookmarks: async () => {
+      bookmarkReads++;
+      return readers.readBookmarks();
+    },
+    readHistory: async () => {
+      historyReads++;
+      return readers.readHistory();
     },
   });
   await service.configure(defaultBrowserOptions);
-  await service.refresh();
-  assert.equal(reads, 2);
+  await service.recheckTabs();
+  assert.equal(tabReads, 2);
+  assert.equal(bookmarkReads, 1);
+  assert.equal(historyReads, 1);
   const failed = service.snapshot();
   assert.match(failed.states.tab.warnings[0], /app files changed/);
   assert.equal(failed.states.bookmark.count, 1);
   assert.equal(failed.states.history.count, 1);
-  await service.refresh();
-  assert.equal(reads, 3);
+  await service.recheckTabs();
+  assert.equal(tabReads, 3);
+  assert.equal(bookmarkReads, 1);
+  assert.equal(historyReads, 1);
   assert.deepEqual(service.snapshot().states.tab.warnings, []);
   assert.equal(service.snapshot().states.tab.count, 1);
+});
+
+test("书签告警只带一次配置名，同一次加载共享单次配置发现", async () => {
+  let discoveries = 0;
+  let passedProfiles: unknown;
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    discoverProfiles: async () => {
+      discoveries++;
+      return readers.discoverProfiles();
+    },
+    readTabs: async (_include, profiles) => {
+      passedProfiles = profiles;
+      return readers.readTabs();
+    },
+    readBookmarks: async () => ({
+      entries: [],
+      warnings: ["Could not read AccountBookmarks"],
+    }),
+  });
+  await service.configure(defaultBrowserOptions);
+  assert.equal(discoveries, 1);
+  assert.deepEqual(passedProfiles, [profile]);
+  assert.deepEqual(service.snapshot().states.bookmark.warnings, [
+    "默认: Could not read AccountBookmarks",
+  ]);
 });

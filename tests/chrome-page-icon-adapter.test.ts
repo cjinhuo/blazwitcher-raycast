@@ -146,6 +146,19 @@ test("版本内缓存缺失，数据版本变化后重新读取", () =>
     assert.equal((await adapter.getIcons([value], 2)).size, 1);
   }));
 
+test("已命中的图标跨数据版本复用，不因渐进加载反复读取数据库", () =>
+  fixture(async ([profile], adapter) => {
+    const db = database(profile);
+    const value = entry(profile);
+    add(db, value.url);
+    db.close();
+    const first = (await adapter.getIcons([value], 1)).get(value.id);
+    assert.ok(first);
+    await rm(path.join(profile.path, "Favicons"));
+    const second = (await adapter.getIcons([value], 2)).get(value.id);
+    assert.equal(second, first);
+  }));
+
 test("取消请求不写负缓存，后续请求可以读取同一版本", () =>
   fixture(async ([profile], adapter) => {
     const db = database(profile);

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { BrowserEntry, ChromeTabGroup } from "../types";
+import type { BrowserEntry, ChromeTabGroup, Profile } from "../types";
 import {
   CAPTURE_CONTEXT_SCRIPT,
   OPEN_URL_SCRIPT,
@@ -31,9 +31,14 @@ async function runJxa(script: string, args: string[]) {
 
 export async function readTabs(
   includeIncognito: boolean,
+  knownProfiles?: Profile[],
 ): Promise<{ running: boolean; tabs: BrowserEntry[] }> {
-  const groups = discoverProfiles()
-    .then(({ profiles }) => readTabGroups(profiles))
+  const groups = (
+    knownProfiles
+      ? Promise.resolve(knownProfiles)
+      : discoverProfiles().then(({ profiles }) => profiles)
+  )
+    .then((profiles) => readTabGroups(profiles))
     .catch(() => new Map<string, ChromeTabGroup>());
   const result = JSON.parse(
     await runJxa(LIST_TABS_SCRIPT, [String(includeIncognito)]),

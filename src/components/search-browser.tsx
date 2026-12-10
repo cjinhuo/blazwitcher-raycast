@@ -156,7 +156,7 @@ export default function SearchBrowser() {
                   style: Toast.Style.Animated,
                   title: "Checking Tab Access…",
                 });
-                await state.service.refresh();
+                await state.service.recheckTabs();
                 const warning = state.service.snapshot().states.tab.warnings[0];
                 toast.style = warning
                   ? Toast.Style.Failure
@@ -297,9 +297,9 @@ export default function SearchBrowser() {
       ))}
       {warnings.length > 0 && (
         <List.Section title="Source Status">
-          {warnings.map((warning) => (
+          {warnings.map((warning, index) => (
             <List.Item
-              key={warning}
+              key={`${index}:${warning}`}
               title={warning}
               icon={{ source: Icon.Warning, tintColor: Color.Orange }}
               actions={actions()}

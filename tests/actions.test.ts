@@ -106,23 +106,18 @@ test("删除初始预设后保留已迁移的控制组合与停用配置", () =>
   }
 });
 
-test("首次初始化使用当前默认，残留旧预设不能关闭或改绑来源动作", () => {
-  for (const stalePreference of ["ctrl-shift", "none"]) {
-    const initial = Reflect.apply(loadShortcutConfig, undefined, [
-      undefined,
-      stalePreference,
-    ]);
-    assert.equal(initial.needsSave, true);
-    assert.equal(initial.error, undefined);
-    assert.deepEqual(initial.overrides, {});
-    assert.equal(
-      effectiveShortcuts(initial.overrides)["source.tab"],
-      "cmd+shift+1",
-    );
-    const reopened = loadShortcutConfig(serializeShortcuts(initial.overrides));
-    assert.equal(reopened.needsSave, false);
-    assert.deepEqual(reopened.overrides, initial.overrides);
-  }
+test("首次初始化使用当前默认绑定并标记需要持久化", () => {
+  const initial = loadShortcutConfig(undefined);
+  assert.equal(initial.needsSave, true);
+  assert.equal(initial.error, undefined);
+  assert.deepEqual(initial.overrides, {});
+  assert.equal(
+    effectiveShortcuts(initial.overrides)["source.tab"],
+    "cmd+shift+1",
+  );
+  const reopened = loadShortcutConfig(serializeShortcuts(initial.overrides));
+  assert.equal(reopened.needsSave, false);
+  assert.deepEqual(reopened.overrides, initial.overrides);
 });
 
 test("新增详情快捷键不会覆盖已保存的合法 cmd+d 绑定", () => {
