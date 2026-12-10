@@ -149,6 +149,25 @@ export default function SearchBrowser() {
         shortcuts={shortcuts}
         scope={query.scope}
         selectScope={selectScope}
+        recheckTabs={
+          snapshot?.states.tab.warnings.length && !busy
+            ? async () => {
+                const toast = await showToast({
+                  style: Toast.Style.Animated,
+                  title: "Checking Tab Access…",
+                });
+                await state.service.refresh();
+                const warning = state.service.snapshot().states.tab.warnings[0];
+                toast.style = warning
+                  ? Toast.Style.Failure
+                  : Toast.Style.Success;
+                toast.title = warning
+                  ? "Tab Access Still Unavailable"
+                  : "Tab Access Restored";
+                toast.message = warning;
+              }
+            : undefined
+        }
         previewActions={
           detailAvailable && (
             <>

@@ -90,7 +90,12 @@ Open **Actions → Extension Preferences** to change search settings, then reope
 
 The history reading limit controls how many records can be searched; result counts control how many matches appear. Strict Search preserves Chinese Pinyin and initials matching. Raycast and the Chrome edition save their preferences independently.
 
-Bookmarks and history initially use Chrome's most recently used profile. Choose **Actions → Switch Chrome Profile** for a specific profile or **All Profiles**. This choice lasts for the current command session. Open tabs always come from all readable Chrome windows.
+Choose **Actions → Switch Chrome Profile** for a specific profile or **All Profiles**. Each command session starts with Chrome's most recently used profile. Your selection applies until you close the command.
+
+| Source                | Profile behavior                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| Open tabs             | All readable Chrome windows. Press `Enter` to focus the selected tab.                           |
+| Bookmarks and history | The selected profile or **All Profiles**. Press `Enter` to open a result in its source profile. |
 
 ## Privacy
 

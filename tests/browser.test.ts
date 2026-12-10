@@ -251,3 +251,16 @@ test("错误提示不泄漏命令文本或私人 URL", () => {
     ),
   );
 });
+
+test("automation rejection does not assert missing permission", () => {
+  const message = describeError(new Error("private-url -1743"));
+  assert.match(message, /Could not access Chrome through macOS Automation/);
+  assert.doesNotMatch(message, /^Allow |private-url/);
+});
+
+test("replaced Chrome executable gets a restart-specific explanation", () => {
+  const message = describeError(new Error("CHROME_RESTART_REQUIRED"));
+  assert.match(message, /app files changed while it was running/);
+  assert.match(message, /Recheck Tab Access/);
+  assert.doesNotMatch(message, /Allow |permissions/);
+});

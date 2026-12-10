@@ -8,7 +8,7 @@ Search Chrome tabs, bookmarks, and history with Chinese, Pinyin, initials, or En
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Open **Search Browser** in Raycast to search tabs, bookmarks, and history in one list.
+Install from the Raycast Store, then run **Search Browser**. Type a title, Pinyin, initials, or part of a domain and press `Enter` to return to the page. [Install Blazwitcher](https://www.raycast.com/julian0197/blazwitcher)
 
 ![Search browser from Raycast](media/search-overview.png)
 
@@ -143,7 +143,12 @@ To launch the command directly, assign a hotkey or alias in Raycast Settings →
 
 ### Chrome profiles and local startup cache
 
-Bookmarks and history initially use Chrome’s most recently used profile. Open Actions → **Switch Chrome Profile** to choose a specific profile or **All Profiles**. The choice applies to the current command session; reopening the command uses Chrome’s most recently used profile again. Open tabs always come from all readable Chrome windows, regardless of this selection.
+Open **Actions → Switch Chrome Profile** to choose a profile or **All Profiles**. Each command session starts with Chrome’s most recently used profile. Your selection applies until you close the command.
+
+| Source                | Current profile behavior                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| Open tabs             | Search all readable Chrome windows and focus the selected tab by its ID.                               |
+| Bookmarks and history | Search the selected profile or **All Profiles**. Press `Enter` to open a result in its source profile. |
 
 New installations read up to **1,000 history records from the last 14 days**. Adjust both values in extension preferences; the reading limit can reach **100,000**, and **0** days means all dates. The limit also applies to combined history across profiles. Existing saved preferences are retained. Incognito tabs are excluded by default and can be enabled in preferences.
 
@@ -153,20 +158,22 @@ The startup cache is enabled by default. It displays a small local snapshot of b
 
 ## Install and get started
 
-Install [Blazwitcher from the Raycast Store](https://www.raycast.com/julian0197/blazwitcher).
-
-Requirements: **macOS**, **Google Chrome**, and **Raycast**. Start Chrome at least once before using the extension.
-
-After installation, open Raycast, search for `Blazwitcher`, and run **Search Browser**. The command and menu labels use US English; Chinese titles and search queries are fully supported.
+Install Blazwitcher from the Raycast Store. It requires **macOS**, **Google Chrome**, and **Raycast**. Start Chrome at least once, then open Raycast, search for `Blazwitcher`, and run **Search Browser**. [Install Blazwitcher](https://www.raycast.com/julian0197/blazwitcher)
 
 1. Enter a title, Pinyin, initials, or domain fragment.
 2. Select the result with `↑` / `↓`.
 3. Press `Enter` to focus or open the page, or `⌘K` for more actions.
 4. For page preview, install and enable the official [Raycast Browser Extension](https://www.raycast.com/browser-extension) in Chrome, then select an open tab and press `⌘D`.
 
-### Install from source (for developers)
+Assign a launch hotkey or alias in **Raycast Settings → Extensions → Blazwitcher → Search Browser** for direct access. Command and menu labels use US English, with Chinese titles and search queries supported.
 
-Requires **Node.js 22.22.2 or later** in addition to the requirements above.
+### macOS automation permission
+
+The first tab operation may ask you to allow **Raycast to control Google Chrome**. This permission lets the local automation scripts read and switch tabs. If access was denied, open System Settings → Privacy & Security → Automation, enable Google Chrome under Raycast, and reopen the command.
+
+### Run from source
+
+Development requires **Node.js 22.22.2 or later**.
 
 ```bash
 git clone https://github.com/cjinhuo/blazwitcher-raycast.git
@@ -175,11 +182,11 @@ npm ci
 npm run dev
 ```
 
-`npm run dev` imports the extension and watches for changes. After import, `Ctrl+C` stops the watcher; the installed command remains available. For updates, run `git pull`, `npm ci`, and `npm run dev` again. More setup and troubleshooting details are in the [contributing guide](CONTRIBUTING.md).
+`npm run dev` imports the extension and watches for changes. After import, `Ctrl+C` stops the watcher. For source updates, run `git pull`, `npm ci`, and `npm run dev` again. More setup and troubleshooting details are in the contributing guide. [Contributing](CONTRIBUTING.md)
 
-### macOS automation permission
+## Multi-browser support in design
 
-The first tab operation may ask you to allow **Raycast to control Google Chrome**. This permission lets the local automation scripts read and switch tabs. If access was denied, open System Settings → Privacy & Security → Automation, enable Google Chrome under Raycast, and reopen the command.
+The next feature is being designed around searching selected browsers and profiles together, with the source shown on each result. The first targets are ego lite with multiple Spaces and Google Chrome with multiple profiles. The design covers how to verify tab switching across Spaces and show results as each source loads on first use. Current released support is Google Chrome on macOS. [Technical design and open-source references (Chinese)](docs/多浏览器技术方案.md)
 
 ## Scope and privacy
 
