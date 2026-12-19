@@ -1,18 +1,26 @@
-import type { Scope } from "../types";
+import type { SearchScope } from "../types";
 
-export function switchScope(input: string, scope: Scope) {
-  return { input: parseQuery(input, scope).text, scope };
+export function switchScope(input: string, scope: SearchScope, spaces = true) {
+  return { input: parseQuery(input, scope, spaces).text, scope };
 }
 
-export function parseQuery(input: string, selected: Scope) {
-  const match = input.trim().match(/^\/([tbh])(?:\s+|$)/i);
-  const prefix = match
-    ? ({ t: "tab", b: "bookmark", h: "history" } as const)[
-        match[1].toLowerCase() as "t" | "b" | "h"
-      ]
-    : undefined;
+export function parseQuery(
+  input: string,
+  selected: SearchScope,
+  spaces = true,
+) {
+  const match = input.trim().match(/^\/([tbhs])(?:\s+|$)/i);
+  const prefix =
+    match && (spaces || match[1].toLowerCase() !== "s")
+      ? ({ t: "tab", b: "bookmark", h: "history", s: "space" } as const)[
+          match[1].toLowerCase() as "t" | "b" | "h" | "s"
+        ]
+      : undefined;
   return {
     scope: prefix ?? selected,
-    text: (match ? input.trim().slice(match[0].length) : input).trim(),
+    text: (match && prefix
+      ? input.trim().slice(match[0].length)
+      : input
+    ).trim(),
   };
 }

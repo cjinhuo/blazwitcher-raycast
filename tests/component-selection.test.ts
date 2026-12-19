@@ -43,6 +43,13 @@ export const Icon = new Proxy<Record<string, string>>(
 );
 export const Color = Icon;
 export const BrowserExtension = {};
+export const LocalStorage = {
+  getItem: async () => storedSelection,
+  setItem: async (_key: string, value: string) => {
+    storedSelection = value;
+  },
+};
+let storedSelection: string | undefined;
 export const environment = { canAccess: () => true };
 export const Toast = { Style: { Success: "success", Failure: "failure" } };
 export const Clipboard = { copy: async () => {} };
@@ -54,7 +61,11 @@ const recheckToast = {
   message: undefined as string | undefined,
 };
 export const showToast = async () => recheckToast;
-export const captureChromeContext = async () => null;
+const captures: string[] = [];
+export const captureChromeContext = async (browser: string) => {
+  captures.push(browser);
+  return null;
+};
 export const getPreferenceValues = (): Preferences => ({
   searchStrategy: "chrome",
   historyDays: "14",
@@ -284,4 +295,59 @@ test("tab warning offers a real recheck with empty results and reports its outco
   assert.equal(recheckToast.title, "Tab Access Restored");
   await ui.update();
   assert.equal(action(), undefined);
+});
+
+test("仅启用 ego lite 时不捕获 Chrome，Space 0 没有页面操作，选择能持久化", async (t) => {
+  storedSelection = JSON.stringify({ egolite: "all" });
+  captures.length = 0;
+  t.after(() => {
+    storedSelection = undefined;
+  });
+  const ui = await mount(t);
+  assert.deepEqual(captures, ["egolite"]);
+  page = results(["egolite:space:0"]);
+  Object.assign(page.results[0].entry, {
+    browserId: "egolite",
+    spaceId: 0,
+    spaceName: "Work",
+    title: "Work",
+    url: "",
+    spaceRecentTitles: ["Example"],
+  });
+  await ui.update();
+  const item = ui.renderer.root.findByType(List.Item);
+  assert.match(item.props.accessories.at(-1).text, /Space #0/);
+  assert.equal(item.props.subtitle.value, "Example");
+  const actions = ui.renderer.root
+    .findAllByType(Action)
+    .map((action) => action.props.title);
+  assert.match(actions[0], /Show ego lite/);
+  assert.ok(actions.includes("Copy Space Name"));
+  assert.ok(
+    !actions.some((title) =>
+      [
+        "Switch to Tab",
+        "Open in Current Tab",
+        "Open in New Tab",
+        "Copy URL",
+        "Refresh Preview",
+      ].includes(title),
+    ),
+  );
+  const settings = ui.renderer.root
+    .findAllByType(Action.Push)
+    .find((action) => action.props.title === "Browsers and Profiles");
+  assert.ok(settings);
+  const next = { chrome: ["Default", "Profile 1"], egolite: "all" };
+  await act(async () => settings.props.target.props.onSave(next));
+  assert.deepEqual(JSON.parse(storedSelection!), next);
+  assert.deepEqual(captures, ["egolite", "chrome"]);
+  const unchanged = ui.renderer.root
+    .findAllByType(Action.Push)
+    .find((action) => action.props.title === "Browsers and Profiles")!;
+  const original = unchanged.props.target.props.selection;
+  await act(async () =>
+    unchanged.props.target.props.onSave(structuredClone(next)),
+  );
+  assert.equal(unchanged.props.target.props.selection, original);
 });

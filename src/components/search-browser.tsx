@@ -5,13 +5,21 @@ import {
   Color,
   Icon,
   List,
+  LocalStorage,
   Toast,
   environment,
   getPreferenceValues,
   showToast,
 } from "@raycast/api";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { captureChromeContext } from "../browser/chrome";
+import {
+  browserDefinition,
+  browserIds,
+  browserSettingsKey,
+} from "../browser/registry";
+import { readBrowserSelection } from "../browser/selection";
+import { BrowserSettings } from "./browser-settings";
 import { BrowserActions } from "./browser-actions";
 import { useShortcuts } from "../hooks/use-shortcuts";
 import type { CapturedContext } from "../actions";
@@ -31,28 +39,93 @@ import {
 } from "../search/config";
 import {
   sourceNames,
-  type Scope,
+  type BrowserId,
+  type BrowserSelection,
+  type SearchScope,
   type SearchResult,
   type Source,
 } from "../types";
 
-const scopeNames: Record<Scope, string> = {
+const scopeNames: Record<SearchScope, string> = {
   all: "All Sources",
   tab: "Open Tabs",
+  space: "ego lite Spaces",
   bookmark: "Bookmarks",
   history: "History",
 };
 
+interface Session {
+  browsers?: BrowserSelection;
+  captures: Partial<Record<BrowserId, CapturedContext>>;
+}
+
+function startSession(
+  browsers?: BrowserSelection,
+  previous?: Session,
+): Session {
+  const captures: Session["captures"] = {};
+  for (const id of browserIds) {
+    if (browsers ? !browsers[id] : id !== "chrome") continue;
+    captures[id] =
+      previous?.captures[id] ??
+      captureChromeContext(id).then(
+        (context) => ({ context }),
+        (error: unknown) => ({ error }),
+      );
+  }
+  return { browsers, captures };
+}
+
 export default function SearchBrowser() {
-  const [captured] = useState<CapturedContext>(() =>
-    captureChromeContext().then(
-      (context) => ({ context }),
-      (error: unknown) => ({ error }),
-    ),
+  const [session, setSession] = useState<Session | null>();
+  useEffect(() => {
+    let live = true;
+    void LocalStorage.getItem<string>(browserSettingsKey)
+      .then((raw) => {
+        if (live) setSession(startSession(readBrowserSelection(raw)));
+      })
+      .catch(() => {
+        if (live) setSession(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const save = async (selection: BrowserSelection) => {
+    const raw = JSON.stringify(selection);
+    const browsers = readBrowserSelection(raw);
+    // 相同设置保留当前服务和结果引用，避免暂停后让现有操作失效。
+    if (
+      session &&
+      JSON.stringify(session.browsers) === JSON.stringify(browsers)
+    )
+      return;
+    await LocalStorage.setItem(browserSettingsKey, raw);
+    setSession(startSession(browsers, session ?? undefined));
+  };
+  if (session === undefined) return <List isLoading={true} />;
+  if (!session) return <BrowserSettings onSave={save} recovery />;
+  return (
+    <BrowserSearch
+      key={JSON.stringify(session.browsers)}
+      session={session}
+      onSave={save}
+    />
   );
+}
+
+function BrowserSearch({
+  session,
+  onSave,
+}: {
+  session: Session;
+  onSave: (selection: BrowserSelection) => Promise<void>;
+}) {
+  const { browsers, captures } = session;
   const preferences = getPreferenceValues<Preferences>();
   const options = useMemo(
     () => ({
+      browsers,
       scope: "all" as const,
       historyLimit: parseHistoryLimit(preferences.historyLimit),
       includeIncognito: preferences.includeIncognito ?? false,
@@ -74,6 +147,7 @@ export default function SearchBrowser() {
       enableConsecutiveSearch: preferences.enableConsecutiveSearch ?? false,
     }),
     [
+      browsers,
       preferences.historyLimit,
       preferences.includeIncognito,
       preferences.startupPreview,
@@ -87,13 +161,15 @@ export default function SearchBrowser() {
   );
   const shortcuts = useShortcuts();
   const [input, setInput] = useState("");
-  const [selectedScope, setSelectedScope] = useState<Scope>("all");
+  const [selectedScope, setSelectedScope] = useState<SearchScope>("all");
   const [selectedId, setSelectedId] = useState<string | null>();
   const [showDetail, setShowDetail] = useState(false);
   // 不注册不可用能力的动作和快捷键，避免进入只有安装提示的详情栏。
-  const detailAvailable = environment.canAccess(BrowserExtension);
+  const detailAvailable =
+    Boolean(browsers?.egolite) || environment.canAccess(BrowserExtension);
   const detailVisible = detailAvailable && showDetail;
-  const query = parseQuery(input, selectedScope);
+  const spaces = Boolean(browsers?.egolite);
+  const query = parseQuery(input, selectedScope, spaces);
   const state = useBrowserSearch(options, query.text, query.scope);
   const { page, snapshot } = state;
   const activeEntry =
@@ -103,8 +179,13 @@ export default function SearchBrowser() {
     activeEntry,
     page?.version ?? -1,
     detailVisible,
+    !browsers?.egolite,
   );
-  const favicons = useFavicons(page?.results, page?.version ?? -1);
+  const favicons = useFavicons(
+    page?.results,
+    page?.version ?? -1,
+    !browsers?.egolite,
+  );
   const cached = Object.entries(snapshot?.states ?? {}).some(
     ([source, state]) =>
       state.cached && (query.scope === "all" || query.scope === source),
@@ -120,9 +201,9 @@ export default function SearchBrowser() {
   );
   if (state.error) warnings.push(state.error);
   if (shortcuts.error) warnings.push(shortcuts.error);
-  const selectScope = (scope: Scope) => {
-    const next = switchScope(input, scope);
-    const nextQuery = parseQuery(next.input, next.scope);
+  const selectScope = (scope: SearchScope) => {
+    const next = switchScope(input, scope, spaces);
+    const nextQuery = parseQuery(next.input, next.scope, spaces);
     if (nextQuery.text !== query.text || nextQuery.scope !== query.scope) {
       state.cancel();
       setSelectedId(undefined);
@@ -131,6 +212,28 @@ export default function SearchBrowser() {
     setSelectedScope(next.scope);
   };
 
+  const failed = browserIds.filter((id) => snapshot?.tabWarnings?.[id]?.length);
+  const recheck = (browserId?: BrowserId) => async () => {
+    const toast = await showToast({
+      style: Toast.Style.Animated,
+      title: "Checking Tab Access…",
+    });
+    try {
+      await state.service.recheckTabs(browserId);
+      const refreshed = state.service.snapshot();
+      const warning = browserId
+        ? refreshed.tabWarnings?.[browserId]?.[0]
+        : refreshed.states.tab.warnings[0];
+      toast.style = warning ? Toast.Style.Failure : Toast.Style.Success;
+      toast.title = warning
+        ? "Tab Access Still Unavailable"
+        : "Tab Access Restored";
+      toast.message = warning;
+    } catch {
+      toast.style = Toast.Style.Failure;
+      toast.title = "Could Not Check Tab Access";
+    }
+  };
   const actions = (result?: SearchResult) => {
     const resolve = () => {
       if (!page || !result)
@@ -145,27 +248,13 @@ export default function SearchBrowser() {
       <BrowserActions
         entry={result?.entry}
         resolve={resolve}
-        captured={captured}
+        captured={captures[result?.entry.browserId ?? "chrome"]}
         shortcuts={shortcuts}
         scope={query.scope}
         selectScope={selectScope}
         recheckTabs={
-          snapshot?.states.tab.warnings.length && !busy
-            ? async () => {
-                const toast = await showToast({
-                  style: Toast.Style.Animated,
-                  title: "Checking Tab Access…",
-                });
-                await state.service.recheckTabs();
-                const warning = state.service.snapshot().states.tab.warnings[0];
-                toast.style = warning
-                  ? Toast.Style.Failure
-                  : Toast.Style.Success;
-                toast.title = warning
-                  ? "Tab Access Still Unavailable"
-                  : "Tab Access Restored";
-                toast.message = warning;
-              }
+          !busy && snapshot?.states.tab.warnings.length && !failed.length
+            ? recheck()
             : undefined
         }
         previewActions={
@@ -177,33 +266,60 @@ export default function SearchBrowser() {
                 shortcut={raycastShortcut(shortcuts.bindings.toggleDetail)}
                 onAction={() => setShowDetail((value) => !value)}
               />
-              {detailVisible && result?.entry.source === "tab" && (
-                <Action
-                  title="Refresh Preview"
-                  icon={Icon.ArrowClockwise}
-                  onAction={preview.refresh}
-                />
-              )}
+              {detailVisible &&
+                !browsers?.egolite &&
+                result?.entry.source === "tab" && (
+                  <Action
+                    title="Refresh Preview"
+                    icon={Icon.ArrowClockwise}
+                    onAction={preview.refresh}
+                  />
+                )}
             </>
           )
         }
       >
-        <ActionPanel.Submenu title="Switch Chrome Profile" icon={Icon.Person}>
+        {spaces && (
           <Action
-            title="All Profiles"
-            onAction={() => state.selectProfile("all")}
+            title={`Search ${browserDefinition("egolite").name} Spaces`}
+            icon={query.scope === "space" ? Icon.Checkmark : Icon.Layers}
+            onAction={() => selectScope("space")}
           />
-          {snapshot?.profiles.map((profile) => (
+        )}
+        {!busy &&
+          failed.map((id) => (
             <Action
-              key={profile.id}
-              title={profile.name}
-              icon={
-                profile.id === snapshot.profileId ? Icon.Checkmark : Icon.Person
-              }
-              onAction={() => state.selectProfile(profile.id)}
+              key={id}
+              title={`Recheck ${browserDefinition(id).name} Tab Access`}
+              icon={Icon.ArrowClockwise}
+              onAction={recheck(id)}
             />
           ))}
-        </ActionPanel.Submenu>
+        <Action.Push
+          title="Browsers and Profiles"
+          icon={Icon.AppWindow}
+          target={<BrowserSettings selection={browsers} onSave={onSave} />}
+        />
+        {!browsers && (
+          <ActionPanel.Submenu title="Switch Chrome Profile" icon={Icon.Person}>
+            <Action
+              title="All Profiles"
+              onAction={() => state.selectProfile("all")}
+            />
+            {snapshot?.profiles.map((profile) => (
+              <Action
+                key={profile.id}
+                title={profile.name}
+                icon={
+                  profile.id === snapshot.profileId
+                    ? Icon.Checkmark
+                    : Icon.Person
+                }
+                onAction={() => state.selectProfile(profile.id)}
+              />
+            ))}
+          </ActionPanel.Submenu>
+        )}
         <Action
           title="Clear Startup Cache"
           icon={Icon.Trash}
@@ -240,23 +356,37 @@ export default function SearchBrowser() {
       searchText={input}
       onSearchTextChange={(text) => {
         if (text === input) return;
-        const next = parseQuery(text, selectedScope);
+        const next = parseQuery(text, selectedScope, spaces);
         if (next.text !== query.text || next.scope !== query.scope)
           state.cancel();
         setSelectedId(undefined);
         setInput(text);
       }}
       onSelectionChange={setSelectedId}
-      searchBarPlaceholder="Search tabs, bookmarks, and history with Pinyin…"
+      searchBarPlaceholder={
+        browsers?.egolite
+          ? "Search Spaces, tabs, bookmarks, and history…"
+          : "Search tabs, bookmarks, and history with Pinyin…"
+      }
       searchBarAccessory={
         <List.Dropdown
           tooltip="Search Sources"
           value={query.scope}
-          onChange={(value) => selectScope(value as Scope)}
+          onChange={(value) => selectScope(value as SearchScope)}
         >
-          {Object.entries(scopeNames).map(([value, title]) => (
-            <List.Dropdown.Item key={value} value={value} title={title} />
-          ))}
+          {Object.entries(scopeNames)
+            .filter(([value]) => spaces || value !== "space")
+            .map(([value, title]) => (
+              <List.Dropdown.Item
+                key={value}
+                value={value}
+                title={
+                  value === "tab" && browsers?.egolite
+                    ? "Tabs and Spaces"
+                    : title
+                }
+              />
+            ))}
         </List.Dropdown>
       }
       pagination={{
@@ -309,7 +439,11 @@ export default function SearchBrowser() {
       )}
       <List.EmptyView
         title={busy ? "Loading browser data…" : "No Matching Results"}
-        description="Try Chinese, full Pinyin, initials, or a URL."
+        description={
+          query.scope === "space"
+            ? "Try a Space name or a recent tab title. Space search needs ego-browser and a running ego lite."
+            : "Try Pinyin or a URL. Press ⌘K to choose Browsers and Profiles."
+        }
         icon={Icon.MagnifyingGlass}
         actions={actions()}
       />

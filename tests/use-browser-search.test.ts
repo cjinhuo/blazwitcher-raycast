@@ -181,3 +181,34 @@ test("等待新查询时不能对保留的旧列表继续分页", async (t) => {
   await state.loadMore();
   assert.equal(pendingSearches.length, count);
 });
+
+test("异步来源更新不重复等待输入防抖", async (t) => {
+  const ui = await mount(t);
+  await ui.update("project");
+  await ui.advance(50);
+  await act(async () => currentService.refreshSnapshot());
+  await ui.advance(29);
+  assert.equal(pendingSearches.length, 1);
+  await ui.advance(1);
+  assert.equal(pendingSearches[1].request.query, "project");
+  await act(async () => currentService.refreshSnapshot());
+  assert.equal(pendingSearches.length, 3);
+  assert.equal(
+    pendingSearches[2].request.version,
+    pendingSearches[1].request.version + 1,
+  );
+});
+
+test("同一次加载后到的来源保留可见列表，切换配置时清除", async (t) => {
+  await mount(t);
+  const previous = state.page;
+  await act(async () => currentService.publishMore());
+  assert.equal(state.page, previous);
+  assert.equal(state.searching, true);
+  await state.loadMore();
+  assert.equal(pendingSearches.length, 2);
+  await act(async () => resolveSearch(pendingSearches[1], "more"));
+  assert.equal(state.page?.results[0].entry.id, "more");
+  await act(async () => currentService.refreshSnapshot());
+  assert.equal(state.page, undefined);
+});

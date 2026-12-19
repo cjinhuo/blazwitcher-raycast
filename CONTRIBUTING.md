@@ -1,10 +1,10 @@
 # 本地开发与调试指南
 
-本项目是运行在 Raycast 内的 Blazwitcher 扩展，用于搜索 Google Chrome 标签页、书签和历史记录。以下命令均在项目根目录执行。
+本项目是运行在 Raycast 内的 Blazwitcher 扩展，用于搜索 Google Chrome 和 ego lite 的标签页、书签、历史记录与 ego lite Space。以下命令均在项目根目录执行。
 
 ## 环境准备
 
-- macOS、Raycast 和 Google Chrome。先启动一次 Chrome，确保本地配置目录已生成。
+- macOS、Raycast，以及 Google Chrome 或 ego lite。先启动一次需要搜索的浏览器，确保本地配置目录已生成。
 - Node.js：建议使用本项目已验证的 `22.22.2`，通过 npm 安装依赖。
 - 项目包含 `package-lock.json`，首次安装或恢复依赖使用 `npm ci`，避免无意更新依赖版本。
 - Raycast CLI 随 `@raycast/api` 安装，无须全局安装。项目使用 macOS 自带的 `/usr/bin/osascript` 和 `/usr/bin/sqlite3` 读取浏览器数据。
@@ -27,7 +27,7 @@ npm ci
 npm run dev
 ```
 
-`npm run dev` 对应 `ray develop`，会构建代码、将扩展导入本机 Raycast，并持续监听修改。出现 `ready - built extension successfully` 后，打开 Raycast 搜索 `Blazwitcher`，只保留“Search Browser”命令，入口文件为 `src/search-all.tsx`。来源通过下拉框、`/t`／`/b`／`/h` 和命令内快捷键切换。旧入口的 Raycast 启动热键需要改绑。
+`npm run dev` 对应 `ray develop`，会构建代码、将扩展导入本机 Raycast，并持续监听修改。出现 `ready - built extension successfully` 后，打开 Raycast 搜索 `Blazwitcher`，只保留“Search Browser”命令，入口文件为 `src/search-all.tsx`。来源通过下拉框、`/t`／`/s`／`/b`／`/h` 和命令内快捷键切换。旧入口的 Raycast 启动热键需要改绑。
 
 开发期间保持该终端运行。保存代码后会重新构建；自动重载由 Raycast 的 Developer 设置中的 **Auto-reload on save** 控制。如果界面未更新，先确认构建成功，再退出当前命令并重新打开。CLI 的导入和重载行为参见 [Raycast CLI 文档](https://developers.raycast.com/information/developer-tools/cli)。
 
@@ -50,13 +50,15 @@ npm run build
 
 快捷键通过 `⌘K` → “Shortcut Settings”修改，保存后立即生效。来源切换默认使用 `⌘⇧0/1/2/3`，可分别自定义或留空停用额外绑定；来源动作菜单及下拉框始终保留。扩展偏好中的旧来源快捷键仅在首次没有已保存配置时迁移，后续修改不会生效。
 
-书签和历史默认使用 Chrome 最近使用的配置，通过 `⌘K` → “Switch Chrome Profile”可选择其他配置或“All Profiles”。选择仅在当前命令会话内生效；重新打开命令时会再次采用最近使用的配置。标签页来自所有可读的 Chrome 窗口，不受这项选择影响。
+在 **Browsers and Profiles** 中分别选择浏览器和 Profile。选择写入 Raycast LocalStorage，关闭命令后仍有效。没有保存过设置时，保留 Chrome 最近配置和临时的 **Switch Chrome Profile** 菜单。保存配置后，书签、历史和可确定归属的 Chrome 普通标签按选择过滤。无法确认归属的标签以及 ego lite 实时标签保留。
+
+在另一台 Mac 上确认 `ego-browser` 位于 `~/.local/bin/ego-browser` 或 Raycast 可访问的 `PATH`。保持 ego lite 运行，输入 `/s` 列出 Space，再试近期标题和拼音。单个 Space 结果仅提供 **Show ego lite** 和复制名称等操作。按 `⌥S` 进入浏览器网格，手动选择 Space。验证时不要接管用户或其他任务的 Space。
 
 重装时，如果卸载曾选择保留设置，旧的历史上限和无痕偏好会继续生效，不一定是默认值。修改历史上限或无痕偏好后，重新打开命令以确认配置生效；命令内快捷键设置无需重新打开。
 
-首次读取或切换标签页时，macOS 可能询问是否允许 **Raycast 控制 Google Chrome**。若此前拒绝，可按界面提示到“系统设置 → 隐私与安全性 → 自动化”检查 Raycast 对 Chrome 的授权，然后退出并重新打开命令。
+首次读取或切换标签页时，macOS 可能询问是否允许 **Raycast 控制 Google Chrome 或 ego lite**。若此前拒绝，可按界面提示到“系统设置 → 隐私与安全性 → 自动化”检查 Raycast 对所选浏览器的授权，然后退出并重新打开命令。
 
-文件读取失败时，先查看列表底部“Source Status”的错误提示，检查 Chrome 是否已初始化、所选配置是否正确，以及 Raycast 的文件访问权限。不要通过删除或修改 Chrome 原始数据库来排查。
+文件读取失败时，先查看列表底部“Source Status”的错误提示，检查浏览器是否已初始化、所选配置是否正确，以及 Raycast 的文件访问权限。不要通过删除或修改浏览器原始数据库来排查。
 
 ## 日常调试
 
@@ -82,7 +84,7 @@ npm run build
 | 拼音匹配、排序与原文命中范围               | `src/search/engine.ts`、`src/search/highlight.ts`                               |
 | `/t`、`/b`、`/h` 来源前缀                  | `src/search/query.ts`                                                           |
 | 标签页读取、按真实标签 ID 跳转             | `src/browser/chrome.ts`、`src/browser/chrome-scripts.ts`                        |
-| Chrome 配置、书签与历史读取                | `src/browser/profiles.ts`、`src/browser/bookmarks.ts`、`src/browser/history.ts` |
+| 浏览器配置、书签与历史读取                 | `src/browser/profiles.ts`、`src/browser/bookmarks.ts`、`src/browser/history.ts` |
 | SQLite 只读访问与锁冲突快照                | `src/browser/sqlite.ts`                                                         |
 
 ### 断点调试（可选）
@@ -109,15 +111,16 @@ react-devtools
 
 ## 检查与验证
 
-| 命令                 | 检查内容                                   |
-| -------------------- | ------------------------------------------ |
-| `npm run typecheck`  | TypeScript 类型检查                        |
-| `npm test`           | 搜索、数据读取、服务状态和内存回归测试     |
-| `npm run lint`       | Raycast 官方 lint、ESLint 与 Prettier 检查 |
-| `npm run format`     | 格式化项目文件，会修改文件                 |
-| `npm run build`      | Raycast 发行构建，写入本机扩展目录         |
-| `npm run check`      | 依次执行构建、类型检查、测试和完整 lint    |
-| `npm run test:local` | 读取本机 Chrome 数据并输出诊断统计         |
+| 命令                 | 检查内容                                          |
+| -------------------- | ------------------------------------------------- |
+| `npm run typecheck`  | TypeScript 类型检查                               |
+| `npm test`           | 搜索、数据读取、服务状态和内存回归测试            |
+| `npm run lint`       | Raycast 官方 lint、ESLint 与 Prettier 检查        |
+| `npm run format`     | 格式化项目文件，会修改文件                        |
+| `npm run build`      | Raycast 发行构建，写入本机扩展目录                |
+| `npm run check`      | 依次执行构建、类型检查、测试和完整 lint           |
+| `npm run test:local` | 读取两款浏览器的本机文件并输出统计                |
+| `npm run test:live`  | 双浏览器实时标签、Space、首次出结果及全部来源耗时 |
 
 修改代码后，按影响范围运行测试；完成改动后运行 `npm run check`。该命令先构建并生成 `raycast-env.d.ts`，确保全新检出后也能使用生成的偏好类型。仅修改 Markdown 时，可以先做针对性的格式检查：
 
@@ -125,9 +128,9 @@ react-devtools
 npx prettier --check CONTRIBUTING.md
 ```
 
-`npm run test:local` 会读取 Chrome 最近使用配置的书签和最多 20,000 条历史，统计读取、索引、固定样例查询的耗时和内存；不输出记录的标题和 URL。它不读取真实标签页，也不覆盖 Raycast 界面、自动化权限或实际跳转，且不会读取 Raycast 偏好中的自定义历史上限。
+`npm run test:local` 遍历两款浏览器的常规 Profile，读取书签及最近 14 天的历史，跨浏览器保留最新 1,000 条历史。可用 `npm run test:local -- 20000` 加大样本。它会测量读取、索引、固定查询和内存，不访问实时标签。
 
-该脚本由终端启动，因此终端与 Raycast 的权限可能不同：终端读取成功，不代表 Raycast 读取一定成功。
+`npm run test:live` 使用真实 BrowserService，开启两款浏览器的全部常规 Profile 并禁用启动预览。它会并行捕获各浏览器的窗口，读取文件、实时标签及 Space，只打印数量和时间。终端可能请求自动化权限。终端授权与 Raycast 分开判断，计时不含 Raycast 界面和用户操作。两项检查都不会记录页面标题、URL 或 Profile 名称。
 
 涉及 OpenSpec 变更时，在已安装 OpenSpec CLI 的环境中额外执行：
 

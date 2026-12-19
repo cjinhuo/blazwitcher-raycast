@@ -1,8 +1,14 @@
 export type Source = "tab" | "bookmark" | "history";
 export type Scope = Source | "all";
+export type SearchScope = Scope | "space";
 export type Range = [number, number];
+export type BrowserId = "chrome" | "egolite";
+export type BrowserSelection = Partial<
+  Record<BrowserId, "recent" | "all" | string[]>
+>;
 
 export interface Profile {
+  browserId?: BrowserId;
   id: string;
   name: string;
   path: string;
@@ -26,6 +32,10 @@ export interface ChromeTabGroup {
 }
 
 export interface BrowserEntry {
+  browserId?: BrowserId;
+  spaceId?: number;
+  spaceName?: string;
+  spaceRecentTitles?: string[];
   id: string;
   source: Source;
   title: string;

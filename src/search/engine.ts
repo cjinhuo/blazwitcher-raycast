@@ -7,10 +7,12 @@ import {
 import type {
   BrowserEntry,
   Range,
-  Scope,
+  SearchScope,
   SearchResult,
   Source,
 } from "../types";
+import { SeenPages } from "./deduplicate";
+import { inSearchScope, replaceRows, spaceKeywords } from "./rows";
 import { FullUrlSearchIndex } from "./full-url-engine";
 import { normalizeRanges } from "./highlight";
 import { letterMask } from "./letter-mask";
@@ -33,6 +35,47 @@ interface IndexedResult {
 }
 const MAX_CACHED_TEXT_LENGTH = 5000;
 
+function indexEntry(entry: BrowserEntry): IndexedEntry | undefined {
+  const originalTitle = entry.title;
+  const originalUrl = entry.url;
+  const keywords = spaceKeywords(entry);
+  let host: string;
+  let hostOffset = -1;
+  if (keywords !== undefined) host = keywords;
+  else {
+    if (
+      entry.source === "tab" &&
+      (!originalTitle || !originalUrl || originalUrl.startsWith("chrome://"))
+    )
+      return undefined;
+
+    try {
+      host = new URL(originalUrl).host;
+    } catch {
+      return undefined;
+    }
+    const authorityStart = originalUrl.indexOf("//") + 2;
+    const authority = originalUrl.slice(authorityStart).split(/[/?#]/, 1)[0];
+    hostOffset = authorityStart + authority.lastIndexOf("@") + 1;
+    if (
+      originalUrl.slice(hostOffset, hostOffset + host.length).toLowerCase() !==
+      host.toLowerCase()
+    )
+      hostOffset = -1;
+  }
+  const title = originalTitle.trim();
+  return {
+    entry,
+    originalTitle,
+    originalUrl,
+    title,
+    host,
+    titleOffset: originalTitle.length - originalTitle.trimStart().length,
+    hostOffset,
+    letterMask: letterMask(`${title}${host}`.toLocaleLowerCase()),
+  };
+}
+
 /** 默认复用 Chrome 的标题与 host 语义，显式增强模式保留原完整网址策略。 */
 export class SearchIndex {
   private rows: IndexedEntry[] = [];
@@ -54,41 +97,10 @@ export class SearchIndex {
       this.enhanced = new FullUrlSearchIndex(entries, options);
       return;
     }
-    this.rows = entries.flatMap((entry) => {
-      const originalTitle = entry.title;
-      const originalUrl = entry.url;
-      if (
-        entry.source === "tab" &&
-        (!originalTitle || !originalUrl || originalUrl.startsWith("chrome://"))
-      )
-        return [];
-      let host: string;
-      try {
-        host = new URL(originalUrl).host;
-      } catch {
-        return [];
-      }
-      const authorityStart = originalUrl.indexOf("//") + 2;
-      const authority = originalUrl.slice(authorityStart).split(/[/?#]/, 1)[0];
-      let hostOffset = authorityStart + authority.lastIndexOf("@") + 1;
-      if (
-        originalUrl
-          .slice(hostOffset, hostOffset + host.length)
-          .toLowerCase() !== host.toLowerCase()
-      )
-        hostOffset = -1;
-      const title = originalTitle.trim();
-      return {
-        entry,
-        originalTitle,
-        originalUrl,
-        title,
-        host,
-        titleOffset: originalTitle.length - originalTitle.trimStart().length,
-        hostOffset,
-        letterMask: letterMask(`${title}${host}`.toLocaleLowerCase()),
-      };
-    });
+    for (const entry of entries) {
+      const row = indexEntry(entry);
+      if (row) this.rows.push(row);
+    }
   }
 
   replaceSource(source: Source, entries: BrowserEntry[]) {
@@ -96,20 +108,10 @@ export class SearchIndex {
       this.enhanced.replaceSource(source, entries);
       return;
     }
-    const retained = this.rows.filter((row) => {
-      if (row.entry.source !== source) return true;
+    this.rows = replaceRows(this.rows, source, entries, indexEntry, (row) => {
       if (this.searchers.delete(row))
         this.cachedTextLength -= row.title.length + row.host.length;
-      return false;
     });
-    this.rows = retained.concat(
-      new SearchIndex(entries, "chrome", this.options).rows,
-    );
-    // Chrome 后台固定发送 tab → history → bookmark，不依赖异步读取完成顺序。
-    const priority = { tab: 0, history: 1, bookmark: 2 };
-    this.rows.sort(
-      (a, b) => priority[a.entry.source] - priority[b.entry.source],
-    );
   }
 
   private match(
@@ -175,7 +177,7 @@ export class SearchIndex {
 
   async search(
     query: string,
-    scope: Scope,
+    scope: SearchScope,
     cancelled: () => boolean = () => false,
   ): Promise<SearchResult[]> {
     if (this.enhanced) return this.enhanced.search(query, scope, cancelled);
@@ -193,7 +195,7 @@ export class SearchIndex {
         if (cancelled()) return [];
       }
       const row = this.rows[i];
-      if (scope !== "all" && row.entry.source !== scope) continue;
+      if (!inSearchScope(row.entry, scope)) continue;
       if ((row.letterMask & requiredLetters) !== requiredLetters) continue;
       if (!normalized) {
         results.push({
@@ -246,21 +248,22 @@ function orderChromeResults(
   matches: IndexedResult[],
   options: SearchParameters,
 ): SearchResult[] {
-  const tabs = matches.filter(({ row }) => row.entry.source === "tab");
-  const seen = new Set<string>();
-  for (const { row } of tabs) {
-    if (row.title) seen.add(row.originalTitle);
-    seen.add(row.originalUrl);
-  }
+  const tabs: IndexedResult[] = [];
   const histories: IndexedResult[] = [];
   const bookmarks: IndexedResult[] = [];
-  for (const match of matches) {
-    const { row } = match;
-    if (row.entry.source === "tab") continue;
-    if (seen.has(row.originalTitle) || seen.has(row.originalUrl)) continue;
-    if (row.title) seen.add(row.originalTitle);
-    seen.add(row.originalUrl);
-    (row.entry.source === "history" ? histories : bookmarks).push(match);
+  const seen = new SeenPages();
+  // 来源优先级与异步完成顺序无关，不必每批都对整个索引重排。
+  for (const source of ["tab", "history", "bookmark"] as const) {
+    const target =
+      source === "tab" ? tabs : source === "history" ? histories : bookmarks;
+    for (const match of matches) {
+      const { row } = match;
+      if (
+        row.entry.source === source &&
+        seen.keep(row.entry, row.originalTitle, row.originalUrl)
+      )
+        target.push(match);
+    }
   }
   const segments = (a: IndexedResult, b: IndexedResult) =>
     b.result.score - a.result.score;

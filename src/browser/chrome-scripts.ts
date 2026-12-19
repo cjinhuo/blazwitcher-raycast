@@ -1,7 +1,17 @@
 /** JXA 在 macOS 自动化层执行，不向网页注入 JavaScript。 */
 export const LIST_TABS_SCRIPT = String.raw`
 function run(argv) {
-  var chrome = Application("com.google.Chrome");
+  var chrome = Application(argv[1] || "com.google.Chrome");
+  // macOS 的启动时间可排除上一次进程写下的旧会话。查不到时仅显示实时标签。
+  var startedAt;
+  try {
+    ObjC.import("AppKit");
+    var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(argv[1]);
+    if (Number(apps.count) === 1) {
+      var ms = apps.objectAtIndex(0).launchDate.timeIntervalSince1970 * 1000;
+      if (isFinite(ms) && ms > 0) startedAt = ms;
+    }
+  } catch (error) {}
   function sameIds(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function tabValues(window, name) {
     var collection = window.tabs;
@@ -36,7 +46,7 @@ function run(argv) {
       }
       if (!sameIds(windowIds, chrome.windows().map(function(window) { return window.id(); })))
         throw new Error("TABS_CHANGED_DURING_READ");
-      return JSON.stringify({ running: true, tabs: result });
+      return JSON.stringify({ running: true, tabs: result, startedAt: startedAt });
     } catch (error) {
       // 只重试对象消失或顺序变化；权限等错误直接交给调用方。
       if (error.errorNumber !== -1728 && !/TABS_CHANGED_DURING_READ/.test(String(error))) throw error;
@@ -50,16 +60,18 @@ export const FOCUS_TAB_SCRIPT = String.raw`
 function run(argv) {
   var target = String(argv[0] || "");
   if (!/^[1-9][0-9]*$/.test(target)) throw new Error("INVALID_TAB_ID");
-  var chrome = Application("com.google.Chrome");
+  var chrome = Application(argv[1] || "com.google.Chrome");
   if (!chrome.running()) throw new Error("CHROME_NOT_RUNNING");
   for (var attempt = 0; attempt < 3; attempt++) {
     var windows = chrome.windows();
     var found = false;
     for (var w = 0; w < windows.length; w++) {
       var window = windows[w];
-      var tabs = window.tabs();
-      for (var t = 0; t < tabs.length; t++) {
-        if (String(tabs[t].id()) !== target) continue;
+      var ids = typeof window.tabs.id === "function"
+        ? window.tabs.id()
+        : window.tabs().map(function(tab) { return tab.id(); });
+      for (var t = 0; t < ids.length; t++) {
+        if (String(ids[t]) !== target) continue;
         found = true;
         window.activeTabIndex = t + 1;
         if (String(window.activeTab.id()) !== target) break;
@@ -79,8 +91,8 @@ function run(argv) {
 
 /** 只在命令挂载时读取；Raycast 关闭前后都不重新选择目标。 */
 export const CAPTURE_CONTEXT_SCRIPT = String.raw`
-function run() {
-  var chrome = Application("com.google.Chrome");
+function run(argv) {
+  var chrome = Application(argv[1] || "com.google.Chrome");
   if (!chrome.running()) return "null";
   var windows = chrome.windows();
   if (!windows.length) return "null";
@@ -98,7 +110,7 @@ function run(argv) {
   if (target && (!/^[1-9][0-9]*$/.test(target.windowId) || !/^[1-9][0-9]*$/.test(target.tabId)))
     throw new Error("INVALID_TARGET");
   if (payload.mode === "here" && !target) throw new Error("NO_CURRENT_TAB");
-  var chrome = Application("com.google.Chrome");
+  var chrome = Application(argv[1] || "com.google.Chrome");
   var window;
   if (target) {
     if (!chrome.running()) throw new Error("TARGET_WINDOW_NOT_FOUND");

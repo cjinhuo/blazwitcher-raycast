@@ -1,106 +1,50 @@
-# Blazwitcher - Fuzzy Chrome Search
+# Blazwitcher - Fuzzy Browser Search
 
-Search Google Chrome tabs, bookmarks, and history with fuzzy matching for Chinese, English, full Pinyin, and Pinyin initials. Mix them in the same query, all from one Raycast command.
+**Find a page even when you forget where you left it.** Run **Search Browser** on macOS and type a title, a domain, or Pinyin initials. One list brings together open tabs, bookmarks, and history from Google Chrome and ego lite. You can also look up an ego lite Space by a recent page title.
 
-![Search Chrome from Raycast](media/search-overview.png)
+Try `xmzb` for “项目周报”, `shangxiawen` for “上下文”, or `skills github.com` to narrow a title by domain.
+
+![Finding Chinese pages with Pinyin initials in Raycast](media/pinyin-search.gif)
 
 ## Get started
 
-Requires **macOS**, **Raycast**, and **Google Chrome**. Start Chrome at least once, then run **Search Browser** in Raycast.
+Install Google Chrome or ego lite on macOS. To use both, configure each browser independently in Raycast.
 
-1. Enter a title, Pinyin, initials, or a domain fragment.
-2. Select a result with `↑` / `↓`.
-3. Press `Enter` to focus or open the page, or `⌘K` for more actions.
+1. Launch each browser you want to search at least once. Open **Search Browser** in Raycast.
+2. Press `⌘K` and choose **Browsers and Profiles**. Chrome's most recent profile is the default. For a combined search, choose **All Profiles** for ego lite and **Selected Profiles** for Chrome, then select your work and personal profiles.
+3. Choose **Save Browser Settings**. Raycast remembers the selection. When macOS requests Automation access for a browser, allow it if you want to list and switch tabs.
 
-### Chrome automation permission
+For Space search, keep ego lite running and make its [ego-browser CLI](https://github.com/citrolabs/ego-lite) available at `~/.local/bin/ego-browser` or on Raycast's `PATH`. Other sources work independently.
 
-Allow **Raycast to control Google Chrome** when macOS prompts you. This lets Blazwitcher read and switch tabs. If access was denied, open **System Settings → Privacy & Security → Automation**, enable **Google Chrome** under **Raycast**, then reopen the command.
+## Search by what you remember
 
-### Optional page preview
+| Type            | Search                                          |
+| --------------- | ----------------------------------------------- |
+| `xmzb`          | All enabled sources, including Spaces           |
+| `/s design`     | Only ego lite Space names and recent tab titles |
+| `/t github.com` | Live tabs and Space results                     |
+| `/b docs`       | Bookmarks from selected profiles                |
+| `/h react`      | Recently visited pages                          |
 
-Install and enable the official [Raycast Browser Extension](https://www.raycast.com/browser-extension) in Chrome. Select an open tab and press `⌘D`, or choose **Expand Preview** in Actions, to show its extracted page content. Basic search and navigation work without the browser extension.
+Use the dropdown to switch sources without retyping. `⌘⇧0` through `⌘⇧3` select all sources, tabs, bookmarks, and history. Change bindings in **Shortcut Settings**. The default **Match Chrome Blaz** mode searches titles and domains. Choose **Full URL Search** in **Extension Preferences** for paths, parameters, and fragments.
 
-## Search in Chinese, Pinyin, and English
+## Where Enter takes you
 
-Use Pinyin initials such as `sxw` to find “上下文”, or full Pinyin such as `shangxiawen`. Mix Chinese, Pinyin, and English in the same query.
+| Selected result     | What happens                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Live tab            | Focuses the tab by ID in its own browser. Two tabs with the same URL stay separate.                        |
+| Bookmark or history | Opens the original URL with its source browser and profile.                                                |
+| ego lite Space      | Shows ego lite. Press `⌥S` and choose **Open Space** in the grid. `⌘D` in Raycast shows the recent titles. |
 
-![Find Chinese pages with Pinyin initials](media/pinyin-search.gif)
+**Spaces and profiles are independent.** Several Spaces can share one profile. Space results carry a numeric ID so duplicate names remain distinct. [ego lite's public API](https://github.com/citrolabs/ego-lite/blob/main/docs/native-bindings-api.md#task-spaces) provides recent titles without taking control. A recent title cannot identify an individual tab. Only tabs exposed by macOS Automation support direct focus. [Opening a background Space](https://github.com/citrolabs/ego-lite/issues/843) still requires the grid.
 
-Combine a title keyword and a domain, such as `skills github.com openai`. Space-separated words can appear in any order.
+Profile selection applies to bookmarks and history. With saved browser settings, Chrome also filters tabs whose profile can be identified. Unidentified Chrome tabs and accessible ego lite tabs remain visible. Incognito tabs are off by default.
 
-![Narrow English results with a project keyword](media/english-search.gif)
+For page results, `⌘C` copies the full URL. `⌘↵` opens a new tab and `⇧↵` replaces the current tab in the source browser's window captured when the command opened. That window may use a different profile. Use `↵` on a bookmark or history result to keep its original profile. If a captured target disappears, the action stops.
 
-![Combine Pinyin and a domain](media/domain-search.gif)
+## Loading, privacy, and troubleshooting
 
-By default, **Match Chrome Blaz** searches titles and domains using the matching and ranking rules of the [Blazwitcher Chrome extension](https://chromewebstore.google.com/detail/blazwitcher-search-and-sw/fjgablnemienkegdnbihhemebmmonihg). Select **Full URL Search** in Extension Preferences to also search URL paths, query parameters, and fragments. Both modes keep title matches first.
-
-## Choose a source
-
-Use the source dropdown, a query prefix, or a shortcut. Switching sources keeps your keywords and removes the previous prefix.
-
-| Source      | Query prefix | Default shortcut |
-| ----------- | ------------ | ---------------- |
-| All sources | —            | `⌘⇧0`            |
-| Open tabs   | `/t`         | `⌘⇧1`            |
-| Bookmarks   | `/b`         | `⌘⇧2`            |
-| History     | `/h`         | `⌘⇧3`            |
-
-![Filter tabs, bookmarks, and history](media/source-filters.gif)
-
-With a query entered, the first two results appear in **Top Suggestions**. History and bookmarks each show up to ten results by default, including suggestions. These counts can be changed in Extension Preferences.
-
-In the default search mode, duplicate titles or URLs are merged after filtering and matching, preferring tabs, then history, then bookmarks. Separate open tabs remain separate.
-
-## Open and preview results
-
-Press `Enter` on a tab to focus that exact tab. A bookmark or history result opens in its Chrome profile. **Open in Current Tab** uses the tab that was active when you launched the command; if that target is no longer available, the action reports a failure.
-
-| Action                           | Default shortcut     |
-| -------------------------------- | -------------------- |
-| Open a result or focus a tab     | `Enter`              |
-| Open in a new tab                | `⌘Enter`             |
-| Open in the captured current tab | `⇧Enter`             |
-| Copy the full URL                | `⌘C`                 |
-| Open Actions                     | `⌘K`                 |
-| Expand or collapse preview       | `⌘D`, when available |
-
-Open **Actions → Shortcut Settings** to customize additional bindings or restore defaults. Raycast controls the primary `Enter` and `⌘Enter` actions. Assign a launch hotkey or alias in **Raycast Settings → Extensions**.
-
-The preview starts collapsed each time you open the command. It highlights matching title and URL text in the detail panel and identifies each result as a Tab, History, or Bookmark.
-
-![Preview extracted page content](media/page-preview.gif)
-
-Ordinary HTTP(S) tabs can show extracted Markdown. Bookmarks, history, incognito tabs, and special-protocol pages show metadata only. **Refresh Preview** rereads the selected tab without reloading the Chrome page. Some existing tabs may fail to connect, and dynamic pages may produce incomplete content. Preview actions are hidden when the browser-extension capability is unavailable.
-
-## Preferences and Chrome profiles
-
-Open **Actions → Extension Preferences** to change search settings, then reopen the command.
-
-| Preference                | Default           | Options                                         |
-| ------------------------- | ----------------- | ----------------------------------------------- |
-| Search Mode               | Match Chrome Blaz | Titles and domains, or Full URL Search          |
-| History Date Range (Days) | 14                | 0–36,500; 0 removes the date limit              |
-| History Reading Limit     | 1,000             | 1–100,000 most recent records                   |
-| History Result Count      | 10                | 1–20, including suggestions                     |
-| Bookmark Result Count     | 10                | 1–20, including suggestions                     |
-| Top Suggestions           | 2                 | 1–10; hidden for an empty query                 |
-| Strict Search             | Off               | Require consecutive English-character matches   |
-| Startup Cache             | On                | Show cached bookmarks and history while loading |
-| Incognito Tabs            | Off               | Include incognito tabs in memory only           |
-
-The history reading limit controls how many records can be searched; result counts control how many matches appear. Strict Search preserves Chinese Pinyin and initials matching. Raycast and the Chrome edition save their preferences independently.
-
-Choose **Actions → Switch Chrome Profile** for a specific profile or **All Profiles**. Each command session starts with Chrome's most recently used profile. Your selection applies until you close the command.
-
-| Source                | Profile behavior                                                                                |
-| --------------------- | ----------------------------------------------------------------------------------------------- |
-| Open tabs             | All readable Chrome windows. Press `Enter` to focus the selected tab.                           |
-| Bookmarks and history | The selected profile or **All Profiles**. Press `Enter` to open a result in its source profile. |
-
-## Privacy
-
-- Browser data is searched locally. Chrome's bookmark, history, and favicon files are read without modifying the originals. Blazwitcher does not read cookies or send browsing data to a search or AI service.
-- The optional startup cache stores at most 100 bookmarks and 100 history records per profile for five minutes, within a 512 KB total limit. It includes titles and URLs, but excludes tabs and incognito data. Disable it in preferences or use **Actions → Clear Startup Cache**.
-- Page-preview text stays in memory for the command session. It is not saved to disk or included in search. Favicon images returned by the browser extension may load from their supplied URLs.
-
-[MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+- In combined searches, the first available results appear while other sources load. History defaults to the last 14 days, with a combined limit of 1,000 rows. A slow or unavailable source has its own status.
+- The optional **Startup Cache** holds up to 100 bookmarks and 100 history rows per profile for five minutes, subject to a shared 512 KiB budget. Use **Clear Startup Cache** to remove it. Tabs, Space titles, and page content stay out of this cache.
+- In Chrome-only searches, the optional [Raycast Browser Extension](https://www.raycast.com/browser-extension) adds page text to `⌘D`. With ego lite enabled, preview shows metadata to avoid mixing tab IDs between browsers.
+- Missing tabs? Check **System Settings → Privacy & Security → Automation → Raycast** for that browser, then choose **Recheck … Tab Access**. Missing Spaces? Check the CLI and **Source Status**. Search and indexing run locally.

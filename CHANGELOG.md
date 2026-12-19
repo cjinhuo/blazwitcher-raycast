@@ -1,5 +1,12 @@
 # Changelog
 
+## [Multi-Browser Search] - {PR_MERGE_DATE}
+
+- Search Google Chrome and ego lite together. Save a separate profile selection for each browser.
+- Use `/s` to find ego lite Spaces by name or recent tab title with the optional ego-browser CLI. Open a Space from the browser's grid with `⌥S`.
+- Keep same-URL tabs separate and show known profile names on results.
+- Show early results while other sources load, reuse unchanged index rows, and retry failed sources independently.
+
 ## [Initial Version] - {PR_MERGE_DATE}
 
 - Search Chrome tabs, bookmarks, and history with Chinese, Pinyin, initials, and English.

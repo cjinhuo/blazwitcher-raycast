@@ -6,25 +6,42 @@ import {
 import type {
   BrowserEntry,
   Range,
-  Scope,
+  SearchScope,
   SearchResult,
   Source,
 } from "../types";
 import { normalizeRanges } from "./highlight";
 import { letterMask } from "./letter-mask";
+import { inSearchScope, replaceRows, spaceKeywords } from "./rows";
 import { deduplicateResults } from "./deduplicate";
 import { normalizeSearchParameters, type SearchParameters } from "./config";
 
 interface IndexedEntry {
   entry: BrowserEntry;
+  original?: BrowserEntry;
   title: string;
   url: string;
+  titleMask: number;
   letterMask: number;
 }
 
 type FieldScope = "title" | "all";
 type EntrySearcher = Searcher<IndexedEntry, "title" | "separator" | "url">;
 const MAX_CACHED_TEXT_LENGTH = 5000;
+
+function indexEntry(entry: BrowserEntry): IndexedEntry {
+  const title = entry.title || entry.url;
+  const url = spaceKeywords(entry) ?? entry.url;
+  const titleMask = letterMask(title.toLocaleLowerCase());
+  return {
+    entry: entry.title ? entry : { ...entry, title },
+    original: entry.title ? undefined : entry,
+    title,
+    url,
+    titleMask,
+    letterMask: titleMask | letterMask(url.toLocaleLowerCase()),
+  };
+}
 
 export class FullUrlSearchIndex {
   private rows: IndexedEntry[];
@@ -39,31 +56,17 @@ export class FullUrlSearchIndex {
     private configured?: Partial<SearchParameters>,
   ) {
     this.options = normalizeSearchParameters(configured);
-    this.rows = entries.map((entry) => {
-      const title = entry.title || entry.url;
-      return {
-        entry: entry.title ? entry : { ...entry, title },
-        title,
-        url: entry.url,
-        letterMask: letterMask(`${title}\n${entry.url}`.toLocaleLowerCase()),
-      };
-    });
+    this.rows = entries.map(indexEntry);
   }
 
   replaceSource(source: Source, entries: BrowserEntry[]) {
-    const retained = this.rows.filter((row) => {
-      if (row.entry.source !== source) return true;
+    this.rows = replaceRows(this.rows, source, entries, indexEntry, (row) => {
       const cached = this.searchers.get(row);
       if (cached?.title) this.cachedTextLength -= row.title.length;
       if (cached?.all)
         this.cachedTextLength -= row.title.length + 1 + row.url.length;
       this.searchers.delete(row);
-      return false;
     });
-    // 其他来源保留已规范化文本和拼音映射，不因一批标签返回而重建历史。
-    this.rows = retained.concat(
-      new FullUrlSearchIndex(entries, this.configured).rows,
-    );
   }
 
   private match(
@@ -161,7 +164,7 @@ export class FullUrlSearchIndex {
 
   async search(
     query: string,
-    scope: Scope,
+    scope: SearchScope,
     cancelled: () => boolean = () => false,
   ): Promise<SearchResult[]> {
     const normalized = query.trim().toLocaleLowerCase();
@@ -182,7 +185,7 @@ export class FullUrlSearchIndex {
         if (cancelled()) return [];
       }
       const row = this.rows[i];
-      if (scope !== "all" && row.entry.source !== scope) continue;
+      if (!inSearchScope(row.entry, scope)) continue;
       if ((row.letterMask & requiredLetters) !== requiredLetters) continue;
       if (!normalized) {
         results.push({
@@ -196,7 +199,9 @@ export class FullUrlSearchIndex {
       // 完整标题命中优先，网址的字面命中不能遮掉标题的拼音相关度。
       const lowerTitle = row.title.toLocaleLowerCase();
       const hit =
-        this.match(row, "title", normalized, fallbackQuery, lowerTitle) ??
+        ((row.titleMask & requiredLetters) === requiredLetters
+          ? this.match(row, "title", normalized, fallbackQuery, lowerTitle)
+          : undefined) ??
         this.match(row, "all", normalized, fallbackQuery, lowerTitle);
       if (!hit) continue;
       const ranges = normalizeRanges(
@@ -220,7 +225,13 @@ export class FullUrlSearchIndex {
         (titleOnly ? 200 : titleRanges.length ? 100 : 0) +
         (50 * matched) / span -
         ranges.length;
-      results.push({ entry: row.entry, titleRanges, urlRanges, score });
+      results.push({
+        entry: row.entry,
+        titleRanges,
+        urlRanges:
+          row.entry.spaceId !== undefined && !row.entry.url ? [] : urlRanges,
+        score,
+      });
     }
     const priority = { tab: 0, bookmark: 1, history: 2 };
     const ordered = results.sort(

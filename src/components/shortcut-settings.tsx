@@ -19,15 +19,16 @@ import {
 } from "../shortcuts";
 
 export function ShortcutSettings({
+  detailAvailable = environment.canAccess(BrowserExtension),
   overrides,
   error,
   onSave,
 }: {
+  detailAvailable?: boolean;
   overrides: ShortcutOverrides;
   error?: string;
   onSave: (value: ShortcutOverrides) => Promise<void>;
 }) {
-  const detailAvailable = environment.canAccess(BrowserExtension);
   const [values, setValues] = useState(() =>
     Object.fromEntries(
       Object.entries(effectiveShortcuts(overrides)).map(([id, value]) => [

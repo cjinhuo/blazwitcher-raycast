@@ -48,7 +48,27 @@ export function resultDetailMarkdown(
   isLoading: boolean,
   matches?: Pick<SearchResult, "titleRanges" | "urlRanges">,
 ) {
+  if (entry.spaceId !== undefined && !entry.tabId) {
+    return [
+      `### ${escapeMarkdown(entry.title)}`,
+      `ego lite · Space #${entry.spaceId}`,
+      "Show ego lite and press ⌥S to choose this Space.",
+      ...((entry.spaceRecentTitles ?? []).length
+        ? [
+            "#### Recent Titles",
+            entry
+              .spaceRecentTitles!.map((t) => "- " + escapeMarkdown(t))
+              .join("\n"),
+          ]
+        : []),
+    ].join("\n\n");
+  }
   const context = [
+    entry.browserId === "egolite"
+      ? "ego lite"
+      : entry.browserId === "chrome"
+        ? "Chrome"
+        : undefined,
     entry.profile?.name,
     entry.tabGroup?.title,
     entry.incognito ? "Incognito" : undefined,

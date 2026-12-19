@@ -37,18 +37,23 @@ export function BrowserResultItem({
   detail?: List.Item.Props["detail"];
   actions: List.Item.Props["actions"];
 }) {
+  const space = entry.spaceId !== undefined && !entry.tabId;
+  const subtitle = space
+    ? entry.spaceRecentTitles?.join(" · ") ||
+      "Press ⌥S in ego lite to open Spaces"
+    : entry.url;
   return (
     <List.Item
       id={entry.id}
       icon={
-        favicon
-          ? { source: favicon, fallback: icons[entry.source] }
-          : icons[entry.source]
+        space
+          ? Icon.Layers
+          : favicon
+            ? { source: favicon, fallback: icons[entry.source] }
+            : icons[entry.source]
       }
       title={{ value: displayTitle(entry.title), tooltip: entry.title }}
-      subtitle={
-        showDetail ? undefined : { value: entry.url, tooltip: entry.url }
-      }
+      subtitle={showDetail ? undefined : { value: subtitle, tooltip: subtitle }}
       accessories={showDetail ? undefined : resultAccessories(entry)}
       detail={detail}
       actions={actions}
@@ -64,7 +69,7 @@ function resultAccessories(entry: BrowserEntry) {
         value: entry.tabGroup.title || "Tab Group",
         color: tabGroupColors[entry.tabGroup.color],
       },
-      tooltip: "Chrome tab group",
+      tooltip: "Tab group",
     });
   if (entry.source === "tab" && entry.active)
     accessories.push({
@@ -80,9 +85,20 @@ function resultAccessories(entry: BrowserEntry) {
         tooltip: `Last visited: ${visited.toLocaleString("en-US", { hour12: false })}`,
       });
   }
+  const browser = entry.browserId === "egolite" ? "ego lite" : "Chrome";
+  const profile = entry.profile;
+  const space = entry.spaceId !== undefined && !entry.tabId;
   accessories.push({
-    text: sourceNames[entry.source],
-    tooltip: entry.profile?.name ?? "Chrome",
+    text: space
+      ? `ego lite · Space #${entry.spaceId}`
+      : [browser, profile?.name, sourceNames[entry.source]]
+          .filter(Boolean)
+          .join(" · "),
+    tooltip: space
+      ? "Recent titles only. Use ⌥S in ego lite to open this Space."
+      : profile
+        ? `${browser} · ${profile.name} (${profile.id})`
+        : `${browser} · All profiles`,
   });
   return accessories;
 }

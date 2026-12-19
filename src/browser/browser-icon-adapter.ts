@@ -36,6 +36,14 @@ export class RaycastBrowserIconAdapter implements BrowserIconAdapter {
       (entry) => !entry.incognito && (entry.source !== "tab" || entry.tabId),
     );
     if (!candidates.length || signal?.aborted) return icons;
+    if (candidates.some((entry) => entry.browserId === "egolite"))
+      return (
+        this.fallback?.getIcons(
+          candidates.filter((e) => e.source !== "tab"),
+          version,
+          signal,
+        ) ?? icons
+      );
     // 搜索、来源切换和分页复用同一快照；刷新浏览器数据时重新读取。
     if (this.snapshot?.version !== version) {
       this.snapshot = { version, pending: this.read() };

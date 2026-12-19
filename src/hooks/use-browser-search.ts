@@ -7,16 +7,16 @@ import type {
   DataSnapshot,
   SearchPage,
 } from "../browser/service-types";
-import type { Scope } from "../types";
+import type { SearchScope } from "../types";
 
 export function useBrowserSearch(
   options: BrowserOptions,
   query: string,
-  scope: Scope,
+  scope: SearchScope,
 ) {
   const [snapshot, setSnapshot] = useState<DataSnapshot>();
   const [profileId, setProfileId] = useState<string>();
-  const [page, setPage] = useState<SearchPage>();
+  const [page, setPage] = useState<SearchPage & { dataEpoch?: number }>();
   const [error, setError] = useState<string>();
   const service = useMemo(
     () =>
@@ -47,33 +47,41 @@ export function useBrowserSearch(
     }),
     [snapshot?.version, query, scope],
   );
-  // 输入或来源切换期间保留上一页，新的结果就绪后整体替换。
-  const current = page?.version === request.version ? page : undefined;
+  // 同一轮加载中，后到的来源不先清空列表。动作仍通过原版本和请求号重新校验。
+  const dataEpoch = snapshot?.dataEpoch;
+  const current =
+    page?.version === request.version ||
+    (dataEpoch !== undefined && page?.dataEpoch === dataEpoch && !error)
+      ? page
+      : undefined;
+
+  // 只对输入防抖。浏览器、Space 和文件异步就绪时复用同一次输入的计时。
+  const input = useMemo(() => ({ query, scope }), [query, scope]);
+  const [readyInput, setReadyInput] = useState<typeof input>();
+  useEffect(() => {
+    if (!input.query) return;
+    const timer = setTimeout(() => setReadyInput(input), 80);
+    return () => clearTimeout(timer);
+  }, [input]);
 
   useEffect(() => {
     let live = true;
     service.cancel(request.requestId);
     setError(undefined);
-    const timer = setTimeout(
-      () => {
-        if (request.version < 0) return;
-        void service
-          .search(request)
-          .then((result) => {
-            if (live) setPage(result);
-          })
-          .catch((error: Error) => {
-            if (live && error.message !== "STALE_RESULT")
-              setError("Search failed. Reopen the command to try again.");
-          });
-      },
-      query ? 80 : 0,
-    );
+    if (request.version < 0 || (input.query && readyInput !== input)) return;
+    void service
+      .search(request)
+      .then((result) => {
+        if (live) setPage({ ...result, dataEpoch });
+      })
+      .catch((error: Error) => {
+        if (live && error.message !== "STALE_RESULT")
+          setError("Search failed. Reopen the command to try again.");
+      });
     return () => {
       live = false;
-      clearTimeout(timer);
     };
-  }, [service, request, query]);
+  }, [service, request, input, readyInput, dataEpoch]);
 
   const cancel = () => service.cancel(++sequence.current);
   const loadMore = async () => {
@@ -92,7 +100,11 @@ export function useBrowserSearch(
       setPage((previous) =>
         previous?.requestId === next.requestId &&
         previous.version === next.version
-          ? { ...next, results: [...previous.results, ...next.results] }
+          ? {
+              ...next,
+              dataEpoch: previous.dataEpoch,
+              results: [...previous.results, ...next.results],
+            }
           : previous,
       );
     } catch (error) {

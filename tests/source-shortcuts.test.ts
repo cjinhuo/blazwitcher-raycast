@@ -79,3 +79,18 @@ test("来源快捷键默认命令组合，自定义设置可改控制组合或�
     );
   }
 });
+
+test("Space 专用前缀只在启用 ego lite 后生效，切换来源保留输入", () => {
+  assert.deepEqual(parseQuery("/s xmzb", "all", true), {
+    text: "xmzb",
+    scope: "space",
+  });
+  assert.deepEqual(parseQuery("/s xmzb", "all", false), {
+    text: "/s xmzb",
+    scope: "all",
+  });
+  assert.deepEqual(switchScope("/s xmzb", "bookmark", true), {
+    input: "xmzb",
+    scope: "bookmark",
+  });
+});

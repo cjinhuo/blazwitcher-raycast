@@ -11,13 +11,19 @@ export interface PendingSearch {
 export const pendingSearches: PendingSearch[] = [];
 export const currentService = {
   refreshSnapshot: () => {},
+  publishMore: () => {},
 };
 
 export class BrowserService {
   private version = 1;
+  private dataEpoch = 1;
 
   constructor(private publish: (snapshot: DataSnapshot) => void) {
     currentService.refreshSnapshot = () => this.refreshSnapshot();
+    currentService.publishMore = () => {
+      this.version++;
+      this.publishSnapshot();
+    };
   }
 
   async configure() {
@@ -37,6 +43,7 @@ export class BrowserService {
   }
 
   refreshSnapshot() {
+    this.dataEpoch++;
     this.version++;
     this.publishSnapshot();
   }
@@ -44,6 +51,7 @@ export class BrowserService {
   private publishSnapshot() {
     this.publish({
       version: this.version,
+      dataEpoch: this.dataEpoch,
       profiles: [],
       profileId: "Default",
       states: {
@@ -66,7 +74,9 @@ export function resolveSearch(pending: PendingSearch, id: string, total = 1) {
           title: id,
           url: "https://example.com/" + id,
           source:
-            pending.request.scope === "all" ? "tab" : pending.request.scope,
+            pending.request.scope === "all" || pending.request.scope === "space"
+              ? "tab"
+              : pending.request.scope,
         },
         titleRanges: [],
         urlRanges: [],
