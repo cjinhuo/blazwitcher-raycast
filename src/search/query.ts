@@ -9,7 +9,8 @@ export function parseQuery(
   selected: SearchScope,
   spaces = true,
 ) {
-  const match = input.trim().match(/^\/([tbhs])(?:\s+|$)/i);
+  // 中文输入法下斜杠键也可能产生顿号或全角斜杠。
+  const match = input.trim().match(/^[/／、]([tbhs])(?:\s+|$)/i);
   const prefix =
     match && (spaces || match[1].toLowerCase() !== "s")
       ? ({ t: "tab", b: "bookmark", h: "history", s: "space" } as const)[

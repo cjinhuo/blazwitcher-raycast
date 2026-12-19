@@ -42,6 +42,8 @@ export function BrowserActions({
   scope,
   selectScope,
   previewActions,
+  spacesAvailable = false,
+  browserFilterAvailable = false,
   recheckTabs,
   children,
 }: {
@@ -50,7 +52,9 @@ export function BrowserActions({
   captured?: CapturedContext;
   shortcuts: ReturnType<typeof useShortcuts>;
   scope: SearchScope;
-  selectScope: (scope: Scope) => void;
+  selectScope: (scope: SearchScope) => void;
+  spacesAvailable?: boolean;
+  browserFilterAvailable?: boolean;
   previewActions?: ActionPanel.Section.Props["children"];
   recheckTabs?: () => Promise<void>;
   children?: ActionPanel.Section.Props["children"];
@@ -85,7 +89,11 @@ export function BrowserActions({
         open: navigateTo,
         openUrl: (url, mode, target) =>
           openCapturedUrl(url, mode, target, entry?.browserId),
-        copy: (url) => Clipboard.copy(url),
+        copy: (url) =>
+          Clipboard.copy(
+            url,
+            entry?.incognito ? { concealed: true } : undefined,
+          ),
       });
       if (kind === "copy")
         await showToast({ style: Toast.Style.Success, title: "URL Copied" });
@@ -148,12 +156,20 @@ export function BrowserActions({
         {scopes.map((target) => (
           <Action
             key={target}
-            title={`Search ${{ all: "All Sources", tab: "Open Tabs", bookmark: "Bookmarks", history: "History" }[target]}`}
+            title={`Search ${{ all: "All Sources", tab: spacesAvailable ? "Tabs and Spaces" : "Open Tabs", bookmark: "Bookmarks", history: "History" }[target]}`}
             icon={scope === target ? Icon.Checkmark : Icon.MagnifyingGlass}
             shortcut={raycastShortcut(shortcuts.bindings[`source.${target}`])}
             onAction={() => selectScope(target)}
           />
         ))}
+        {spacesAvailable && (
+          <Action
+            title={`Search ${browserDefinition("egolite").name} Spaces`}
+            icon={scope === "space" ? Icon.Checkmark : Icon.Layers}
+            shortcut={raycastShortcut(shortcuts.bindings["source.space"])}
+            onAction={() => selectScope("space")}
+          />
+        )}
       </ActionPanel.Section>
       <ActionPanel.Section>
         {shortcuts.ready && (
@@ -163,6 +179,8 @@ export function BrowserActions({
             target={
               <ShortcutSettings
                 detailAvailable={Boolean(previewActions)}
+                spacesAvailable={spacesAvailable}
+                browserFilterAvailable={browserFilterAvailable}
                 overrides={shortcuts.overrides}
                 error={shortcuts.error}
                 onSave={shortcuts.save}

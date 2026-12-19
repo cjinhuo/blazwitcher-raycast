@@ -1,5 +1,5 @@
 import { Action, ActionPanel, Form, Icon, useNavigation } from "@raycast/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserDefinition, browserIds } from "../browser/registry";
 import { discoverProfiles } from "../browser/profiles";
 import type { BrowserId, BrowserSelection, Profile } from "../types";
@@ -83,8 +83,9 @@ export function BrowserSettings({
   );
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const save = async () => {
-    if (saving) return;
+    if (savingRef.current) return;
     if (!browserIds.some((id) => draft[id]))
       return setError("Choose at least one browser.");
     if (
@@ -93,11 +94,13 @@ export function BrowserSettings({
       )
     )
       return setError("Select at least one profile for each enabled browser.");
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSave(draft);
       if (!recovery) pop();
     } catch {
+      savingRef.current = false;
       setError("Could not save browser settings. Try again.");
       setSaving(false);
     }
@@ -126,6 +129,7 @@ export function BrowserSettings({
       {browserIds.map((id) => {
         const choice = draft[id];
         const change = (next: BrowserSelection[BrowserId]) => {
+          if (savingRef.current) return;
           setError(undefined);
           setDraft((previous) => ({ ...previous, [id]: next }));
         };
@@ -153,21 +157,23 @@ function BrowserChoice({
   choice: BrowserSelection[BrowserId];
   change: (next: BrowserSelection[BrowserId]) => void;
 }) {
+  const mode = Array.isArray(choice) ? "custom" : (choice ?? "off");
   return (
     <>
       <Form.Dropdown
         id={id}
         title={browserDefinition(id).name}
-        value={Array.isArray(choice) ? "custom" : (choice ?? "off")}
-        onChange={(value) =>
+        value={mode}
+        onChange={(value) => {
+          if (value === mode) return;
           change(
             value === "custom"
               ? []
               : value === "all" || value === "recent"
                 ? value
                 : undefined,
-          )
-        }
+          );
+        }}
       >
         <Form.Dropdown.Item value="off" title="Off" />
         <Form.Dropdown.Item value="recent" title="Most Recent Profile" />

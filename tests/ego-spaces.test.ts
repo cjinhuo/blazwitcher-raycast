@@ -32,7 +32,7 @@ test("Space discovery uses only the read-only list and preserves independent ide
     await vm.runInNewContext(`(async () => { ${args[2]} })()`, {
       listTaskSpaces: async () => [
         { id: 0, name: "", ownership: "user", recentTabTitles: [] },
-        { id: 1, ...shared, ownership: "user" },
+        { id: 1, ...shared, ownership: "user", pinned: true },
         { id: 2, ...shared, ownership: "agent" },
       ],
       console: { log: (value: string) => (stdout = value) },
@@ -54,11 +54,15 @@ test("Space discovery uses only the read-only list and preserves independent ide
     id: "space:1",
     spaceId: 1,
     spaceName: "Work",
+    spacePinned: true,
+    spaceOwnership: "user",
     spaceRecentTitles: [title],
     title: "Work",
     url: "",
   });
   assert.equal(entries[2].tabId, undefined);
+  assert.equal(entries[2].spaceOwnership, "agent");
+  assert.equal(entries[2].spacePinned, undefined);
 });
 
 test("closed browser and failed preflight never invoke ego-browser", async () => {
@@ -91,6 +95,8 @@ test("an alternate PATH install works and corrupt IDs cannot replace a valid Spa
           {
             id: 2,
             name: "Docs",
+            ownership: "private title",
+            pinned: "true",
             recentTabTitles: ["One", 7, " ", null, "Two"],
           },
           { id: 2, name: "Duplicate" },
@@ -100,6 +106,8 @@ test("an alternate PATH install works and corrupt IDs cannot replace a valid Spa
   assert.deepEqual(calls, [pgrep, cli, "ego-browser"]);
   assert.equal(entries.length, 1);
   assert.equal(entries[0].title, "Docs");
+  assert.equal(entries[0].spaceOwnership, undefined);
+  assert.equal(entries[0].spacePinned, undefined);
   assert.deepEqual(entries[0].spaceRecentTitles, ["One", "Two"]);
   assert.equal(warnings.length, 1);
 });

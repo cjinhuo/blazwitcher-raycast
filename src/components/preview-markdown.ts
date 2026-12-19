@@ -49,9 +49,24 @@ export function resultDetailMarkdown(
   matches?: Pick<SearchResult, "titleRanges" | "urlRanges">,
 ) {
   if (entry.spaceId !== undefined && !entry.tabId) {
+    const ownership =
+      entry.spaceOwnership &&
+      {
+        user: "User controlled",
+        agent: "Agent controlled",
+        agentDelegatedToUser: "Agent delegated control to you",
+      }[entry.spaceOwnership];
+    const pinned =
+      entry.spacePinned === undefined
+        ? undefined
+        : entry.spacePinned
+          ? "Pinned"
+          : "Not pinned";
     return [
       `### ${escapeMarkdown(entry.title)}`,
-      `ego lite · Space #${entry.spaceId}`,
+      [`ego lite · Space #${entry.spaceId}`, ownership, pinned]
+        .filter(Boolean)
+        .join(" · "),
       "Show ego lite and press ⌥S to choose this Space.",
       ...((entry.spaceRecentTitles ?? []).length
         ? [
@@ -69,7 +84,9 @@ export function resultDetailMarkdown(
       : entry.browserId === "chrome"
         ? "Chrome"
         : undefined,
-    entry.profile?.name,
+    entry.browserId && entry.profile && entry.profile.name !== entry.profile.id
+      ? `${entry.profile.name} (${entry.profile.id})`
+      : entry.profile?.name,
     entry.tabGroup?.title,
     entry.incognito ? "Incognito" : undefined,
     entry.active ? "Active tab in its window" : undefined,

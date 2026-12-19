@@ -48,14 +48,31 @@ interface Slot {
   entries: BrowserEntry[];
   loading: boolean;
   warnings: string[];
-  cached?: boolean;
+  previews?: Map<string, BrowserEntry[]>;
 }
 type Browser = Record<Source | "space", Slot> & {
   id: BrowserId;
   profiles: Profile[];
+  discovery?: Promise<Profile[] | undefined>;
   tabProfileIds?: Set<string>;
 };
 const emptySlot = (): Slot => ({ entries: [], loading: false, warnings: [] });
+function sourceState(slots: Slot[], count?: number) {
+  return {
+    loading: slots.some((slot) => slot.loading),
+    cached: slots.some((slot) => slot.previews?.size),
+    warnings: slots.flatMap((slot) => slot.warnings),
+    count:
+      count ??
+      slots.reduce((total, slot) => {
+        let rows = slot.entries.length;
+        if (slot.previews)
+          for (const entries of slot.previews.values()) rows += entries.length;
+        return total + rows;
+      }, 0),
+  };
+}
+
 const browserState = (id: BrowserId): Browser => ({
   id,
   profiles: [],
@@ -70,10 +87,17 @@ function scopedEntry(
   browserId: BrowserId,
   profile?: Profile,
 ): BrowserEntry {
+  const id = browserEntryId(browserId, entry.id);
+  if (
+    entry.id === id &&
+    entry.browserId === browserId &&
+    (!profile || entry.profile === profile)
+  )
+    return entry;
   return {
     ...entry,
     browserId,
-    id: browserEntryId(browserId, entry.id),
+    id,
     ...(profile && { profile }),
   };
 }
@@ -91,28 +115,52 @@ function scopedTabs(
   const entries: BrowserEntry[] = [];
   for (const tab of tabs) {
     if (tab.incognito && !includeIncognito) continue;
-    const profile = tab.profile
-      ? { ...tab.profile, browserId: id }
-      : tab.incognito
-        ? undefined
-        : sole;
-    // 只有普通窗口的已确认归属才参与过滤。ego lite 的 Profile 选择只作用于文件。
-    if (
-      !tab.incognito &&
-      profile &&
-      tabProfileIds &&
-      !tabProfileIds.has(profile.id)
-    )
+    if (tab.incognito) {
+      entries.push(
+        scopedEntry({ ...tab, profile: undefined, tabGroup: undefined }, id),
+      );
       continue;
+    }
+    const profile = tab.profile ? { ...tab.profile, browserId: id } : sole;
+    // 只有普通窗口的已确认归属才参与过滤。ego lite 的 Profile 选择只作用于文件。
+    if (profile && tabProfileIds && !tabProfileIds.has(profile.id)) continue;
     entries.push(scopedEntry(tab, id, profile));
   }
   return entries;
 }
 
-function recent(entries: BrowserEntry[], limit: number) {
-  entries.sort((a, b) => (b.visitedAt ?? 0) - (a.visitedAt ?? 0));
-  if (entries.length > limit) entries.length = limit;
-  return entries;
+// SQLite 已按时间倒序返回。只为进入全局上限的新记录补全归属，同一时间按组顺序保留。
+function recent(
+  groups: BrowserEntry[][],
+  limit: number,
+  incoming?: { rows: BrowserEntry[]; browserId: BrowserId; profile: Profile },
+) {
+  const byDate = (a: BrowserEntry, b: BrowserEntry) =>
+    (b.visitedAt ?? 0) - (a.visitedAt ?? 0);
+  const sources = groups.map((rows) => ({
+    rows: rows.every((row, i) => i === 0 || byDate(rows[i - 1], row) <= 0)
+      ? rows
+      : rows.slice().sort(byDate),
+    incoming: rows === incoming?.rows,
+    offset: 0,
+  }));
+  const latest: BrowserEntry[] = [];
+  while (latest.length < limit) {
+    let next: (typeof sources)[number] | undefined;
+    for (const group of sources) {
+      if (group.offset === group.rows.length) continue;
+      if (!next || byDate(group.rows[group.offset], next.rows[next.offset]) < 0)
+        next = group;
+    }
+    if (!next) break;
+    const row = next.rows[next.offset++];
+    latest.push(
+      next.incoming && incoming
+        ? scopedEntry(row, incoming.browserId, incoming.profile)
+        : row,
+    );
+  }
+  return latest;
 }
 
 /** 单一索引保留来源身份；generation 隔离加载，version 和查询序号隔离动作。 */
@@ -135,6 +183,8 @@ export class BrowserService {
   private cache?: { key: string; results: SearchResult[]; requestId: number };
   private pending = new Set<Source>();
   private timer?: ReturnType<typeof setTimeout>;
+  private tabGrace?: ReturnType<typeof setTimeout>;
+  private historyQueue = Promise.resolve();
 
   constructor(
     private publish: (state: DataSnapshot) => void,
@@ -144,9 +194,17 @@ export class BrowserService {
 
   snapshot(): DataSnapshot {
     const tabWarnings: DataSnapshot["tabWarnings"] = {};
+    const browserStates: DataSnapshot["browserStates"] = {};
     for (const browser of this.browsers) {
       const warnings = [...browser.tab.warnings, ...browser.space.warnings];
       if (warnings.length) tabWarnings[browser.id] = warnings;
+      if (this.browsers.length > 1) {
+        browserStates[browser.id] = {
+          tab: sourceState([browser.tab, browser.space]),
+          history: sourceState([browser.history]),
+          bookmark: sourceState([browser.bookmark]),
+        };
+      }
     }
     return {
       version: this.version,
@@ -156,6 +214,7 @@ export class BrowserService {
       ),
       profileId: this.profileId,
       tabWarnings,
+      ...(this.browsers.length > 1 && { browserStates }),
       states: structuredClone(this.states),
     };
   }
@@ -180,9 +239,9 @@ export class BrowserService {
     }
   }
 
-  private flush() {
-    if (!this.pending.size) return;
-    let indexChanged = false;
+  private flush(invalidate = false) {
+    if (!this.pending.size && !invalidate) return;
+    let indexChanged = invalidate;
     for (const source of this.pending) {
       const slots = this.browsers.flatMap((browser) =>
         source === "tab" && browser.id === "egolite"
@@ -190,17 +249,15 @@ export class BrowserService {
           : [browser[source]],
       );
       const groups = slots
-        .map((slot) => slot.entries)
+        .flatMap((slot) => [slot.entries, ...(slot.previews?.values() ?? [])])
         .filter((rows) => rows.length);
-      const entries = groups.length > 1 ? groups.flat() : (groups[0] ?? []);
-      if (source === "history" && groups.length > 1)
-        recent(entries, this.options.historyLimit);
-      this.states[source] = {
-        loading: slots.some((slot) => slot.loading),
-        cached: slots.some((slot) => slot.cached),
-        warnings: slots.flatMap((slot) => slot.warnings),
-        count: entries.length,
-      };
+      const entries =
+        groups.length <= 1
+          ? (groups[0] ?? [])
+          : source === "history"
+            ? recent(groups, this.options.historyLimit)
+            : groups.flat();
+      this.states[source] = sourceState(slots, entries.length);
       // 空间列表仅返回告警时，保留正在输入的查询及当前可操作的结果。
       const previous = this.entries[source];
       if (
@@ -250,16 +307,10 @@ export class BrowserService {
     if (profileId !== undefined && !normalized.browsers)
       this.profileId = profileId;
     if (dataChanged) {
-      this.discardPending();
-      const ids = normalized.browsers
-        ? browserIds.filter((id) => normalized.browsers?.[id] !== undefined)
-        : ["chrome" as const];
-      this.browsers = ids.map(browserState);
-      this.entries = { tab: [], bookmark: [], history: [] };
-      this.states = emptyStates();
       if (!normalized.startupPreview) this.previews?.clear();
+      return this.load(true);
     }
-    if (changed || dataChanged) {
+    if (changed) {
       this.dataEpoch++;
       this.index = new SearchIndex(
         [
@@ -272,16 +323,14 @@ export class BrowserService {
       );
       this.changed();
     }
-    if (dataChanged) await this.load(true);
   }
 
   refresh() {
-    this.dataEpoch++;
     return this.load();
   }
 
-  /** 仅重试失败的浏览器和标签来源。显式传入 browserId 时按指定浏览器刷新。 */
-  async recheckTabs(browserId?: BrowserId) {
+  /** 默认优先重试失败的来源。手动刷新会同时更新实时标签和 Space，保留文件索引。 */
+  async recheckTabs(browserId?: BrowserId, refreshAll = false) {
     if (this.options.scope !== "all" && this.options.scope !== "tab") return;
     const generation = this.generation;
     const targets = this.browsers.filter(
@@ -298,7 +347,7 @@ export class BrowserService {
           (browser.id !== "egolite" || !this.io.readSpaces)
         )
           continue;
-        if (failed && !browser[source].warnings.length) continue;
+        if (!refreshAll && failed && !browser[source].warnings.length) continue;
         reads.push(this.loadTabSource(browser, source));
       }
     }
@@ -315,14 +364,12 @@ export class BrowserService {
     for (const browser of this.browsers) {
       for (const source of files) {
         const slot = browser[source];
-        if (!slot.cached) continue;
-        slot.entries = [];
-        slot.cached = false;
+        if (!slot.previews?.size) continue;
+        slot.previews = undefined;
         this.pending.add(source);
       }
     }
-    if (this.pending.size) this.flush();
-    else this.publish(this.snapshot());
+    this.flush(true);
     return cleared;
   }
 
@@ -330,6 +377,7 @@ export class BrowserService {
     this.generation++;
     this.searchToken++;
     this.cache = undefined;
+    this.stopTabGrace();
     this.discardPending();
   }
 
@@ -348,10 +396,32 @@ export class BrowserService {
     );
   }
 
+  private stopTabGrace() {
+    clearTimeout(this.tabGrace);
+    this.tabGrace = undefined;
+  }
+
   private async load(preview = false) {
     const generation = ++this.generation;
-    const { scope } = this.options;
+    const { scope, browsers, searchStrategy } = this.options;
     this.discardPending();
+    this.stopTabGrace();
+    this.historyQueue = Promise.resolve();
+    this.dataEpoch++;
+    this.browsers = browserIds
+      .filter((id) => (browsers ? browsers[id] !== undefined : id === "chrome"))
+      .map(browserState);
+    this.entries = { tab: [], bookmark: [], history: [] };
+    this.index = new SearchIndex([], searchStrategy, this.options);
+    this.states = emptyStates();
+    // 保留单 Chrome 首屏的标签优先级，限制等待自动化授权的时间。
+    if (!browsers?.egolite && scope === "all") {
+      this.tabGrace = setTimeout(() => {
+        this.tabGrace = undefined;
+        if (this.entries.bookmark.length || this.entries.history.length)
+          this.changed();
+      }, 200);
+    }
     const wanted = files.filter(
       (source) => scope === "all" || scope === source,
     );
@@ -359,34 +429,30 @@ export class BrowserService {
     for (const browser of this.browsers) {
       for (const source of wanted) {
         browser[source].loading = true;
-        browser[source].warnings = [];
         this.states[source].loading = true;
-        this.states[source].warnings = [];
       }
       if (tabs) {
-        browser.tab = { ...browser.tab, loading: true, warnings: [] };
+        browser.tab.loading = true;
         this.states.tab.loading = true;
-        this.states.tab.warnings = [];
         if (browser.id === "egolite" && this.io.readSpaces)
-          browser.space = { ...browser.space, loading: true, warnings: [] };
+          browser.space.loading = true;
       }
     }
-    this.publish(this.snapshot());
+    this.changed();
     await Promise.all(
       this.browsers.map(async (browser) => {
         const spaces = browser.space.loading
           ? this.loadTabSource(browser, "space")
           : undefined;
         const dataEpoch = this.dataEpoch;
-        const discovered =
+        browser.discovery =
           wanted.length || this.options.browsers
             ? this.discover(browser, wanted)
             : undefined;
-        const liveTabs = tabs
-          ? this.loadTabSource(browser, "tab", discovered)
-          : undefined;
-        const selected = await discovered;
+        const liveTabs = tabs ? this.loadTabSource(browser, "tab") : undefined;
+        const selected = await browser.discovery;
         if (generation !== this.generation) return;
+        browser.discovery = undefined;
         const fileReads = selected
           ? wanted.map((source) =>
               this.loadFileSource(
@@ -458,13 +524,9 @@ export class BrowserService {
     }
   }
 
-  private async loadTabSource(
-    browser: Browser,
-    source: TabSource,
-    discovery?: Promise<Profile[] | undefined>,
-  ) {
+  private async loadTabSource(browser: Browser, source: TabSource) {
     const generation = this.generation;
-    const { id } = browser;
+    const { id, discovery } = browser;
     // 重试不推进全局 generation。以槽位身份阻止同一浏览器旧请求覆盖重试结果。
     const slot: Slot = { ...browser[source], loading: true, warnings: [] };
     browser[source] = slot;
@@ -508,7 +570,60 @@ export class BrowserService {
       slot.warnings = this.warnings(id, [describeError(error, id)]);
     }
     slot.loading = false;
+    if (source === "tab") this.stopTabGrace();
     this.updated("tab");
+  }
+
+  // 大查询各持有 sqlite3 的 JSON、解析后的行与待合并记录。串行分配以降低峰值内存。
+  private readProfileHistory(
+    browserId: BrowserId,
+    profile: Profile,
+    generation: number,
+    cacheEnabled: () => boolean,
+    budget: number,
+  ) {
+    const { historyLimit, historyDays } = this.options;
+    const read = async () => {
+      if (generation !== this.generation) return;
+      const rows = await this.io.readHistory(
+        profile,
+        historyLimit,
+        historyDays,
+      );
+      if (generation !== this.generation) return;
+      if (cacheEnabled())
+        this.previews?.write("history", profile, rows, budget);
+      this.mergeHistory(rows, browserId, profile);
+    };
+    if (historyLimit <= 5000) return read();
+    const pending = this.historyQueue.then(read);
+    this.historyQueue = pending.catch(() => {});
+    return pending;
+  }
+
+  // 实时记录跨浏览器共用一个上限。缓存可能被撤销，不能让它挤掉已读的实时结果。
+  private mergeHistory(
+    rows: BrowserEntry[],
+    browserId: BrowserId,
+    profile: Profile,
+  ) {
+    if (!rows.length) return;
+    const groups = this.browsers.flatMap((browser) =>
+      browser.id === browserId
+        ? [browser.history.entries, rows]
+        : [browser.history.entries],
+    );
+    const latest = recent(groups, this.options.historyLimit, {
+      rows,
+      browserId,
+      profile,
+    });
+    for (const browser of this.browsers) {
+      browser.history.entries =
+        this.browsers.length === 1
+          ? latest
+          : latest.filter((entry) => entry.browserId === browser.id);
+    }
   }
 
   private async loadFileSource(
@@ -525,26 +640,26 @@ export class BrowserService {
     const slot = browser[source];
     const cacheEnabled = () =>
       options.startupPreview && epoch === this.dataEpoch;
-    if (preview && cacheEnabled() && this.previews && !slot.entries.length) {
-      let rows = selected.flatMap(
-        (profile) =>
-          this.previews!.read(
-            source,
-            profile,
-            source === "history" ? options.historyLimit : 100,
-          ) ?? [],
-      );
-      if (source === "history") {
-        const days = options.historyDays ?? 14;
-        if (days > 0) {
-          const since = Date.now() - days * 86_400_000;
-          rows = rows.filter((entry) => (entry.visitedAt ?? 0) >= since);
-        }
-        recent(rows, options.historyLimit);
+    if (preview && cacheEnabled() && this.previews) {
+      const now = Date.now();
+      const days = options.historyDays ?? 14;
+      const since = days ? now - days * 86_400_000 : 0;
+      const previews = new Map<string, BrowserEntry[]>();
+      for (const profile of selected) {
+        let rows = this.previews.read(
+          source,
+          profile,
+          source === "history" ? options.historyLimit : 100,
+        );
+        if (!rows?.length) continue;
+        if (source === "history")
+          rows = rows.filter(
+            ({ visitedAt = 0 }) => visitedAt >= since && visitedAt <= now,
+          );
+        if (rows.length) previews.set(profile.id, rows);
       }
-      if (rows.length) {
-        slot.entries = rows;
-        slot.cached = true;
+      if (previews.size) {
+        slot.previews = previews;
         this.updated(source);
       }
     }
@@ -560,7 +675,7 @@ export class BrowserService {
       warnings.push(
         "Some selected profiles are unavailable. Check Browsers and Profiles.",
       );
-    const entries: BrowserEntry[] = [];
+    const bookmarks: BrowserEntry[] = [];
     const budget = Math.floor(
       (512 * 1024) /
         this.browsers.length /
@@ -570,50 +685,49 @@ export class BrowserService {
     for (const profile of selected) {
       if (generation !== this.generation) return;
       try {
-        const result =
-          source === "bookmark"
-            ? await this.io.readBookmarks(profile)
-            : {
-                entries: await this.io.readHistory(
-                  profile,
-                  options.historyLimit,
-                  options.historyDays,
-                ),
-                warnings: [],
-              };
-        if (generation !== this.generation) return;
-        const rows = result.entries.map((entry) =>
-          scopedEntry(entry, id, profile),
-        );
-        for (const row of rows) entries.push(row);
-        if (source === "history") recent(entries, options.historyLimit);
-        if (
-          options.browsers &&
-          !slot.entries.length &&
-          entries.length &&
-          profile !== selected.at(-1)
-        ) {
-          // 多 Profile 顺序读取，首批可用数据无需等待最后一个数据库。
-          slot.entries = entries.slice();
-          this.updated(source);
-        }
-        warnings.push(
-          ...result.warnings.map((message) => `${profile.name}: ${message}`),
-        );
-        if (cacheEnabled()) {
-          if (result.warnings.length) this.previews?.remove(source, profile);
-          else this.previews?.write(source, profile, rows, budget);
+        if (source === "history") {
+          await this.readProfileHistory(
+            id,
+            profile,
+            generation,
+            cacheEnabled,
+            budget,
+          );
+          if (generation !== this.generation) return;
+        } else {
+          const result = await this.io.readBookmarks(profile);
+          if (generation !== this.generation) return;
+          for (const row of result.entries)
+            bookmarks.push(scopedEntry(row, id, profile));
+          warnings.push(
+            ...result.warnings.map((message) => `${profile.name}: ${message}`),
+          );
+          if (cacheEnabled()) {
+            if (result.warnings.length) this.previews?.remove(source, profile);
+            else this.previews?.write(source, profile, result.entries, budget);
+          }
         }
       } catch (error) {
         if (generation !== this.generation) return;
         if (cacheEnabled()) this.previews?.remove(source, profile);
         warnings.push(`${profile.name}: ${describeError(error, id)}`);
       }
+      // 每个 Profile 的实时读取（包括失败）立即淘汰该配置的缓存。
+      const replaced = slot.previews?.delete(profile.id);
+      if (
+        profile !== selected.at(-1) &&
+        (replaced ||
+          (source === "history"
+            ? slot.entries.length
+            : !slot.entries.length && bookmarks.length))
+      ) {
+        if (source === "bookmark") slot.entries = bookmarks.slice();
+        this.updated(source);
+      }
     }
     browser[source] = {
-      entries,
+      entries: source === "history" ? slot.entries : bookmarks,
       loading: false,
-      cached: false,
       warnings: this.warnings(id, warnings),
     };
     this.updated(source);
@@ -637,7 +751,7 @@ export class BrowserService {
       this.options.scope === "all" ? request.scope : this.options.scope;
     // 仅单 Chrome 保留首次空搜索的标签优先行为。
     const searchScope =
-      !this.options.browsers?.egolite &&
+      this.tabGrace !== undefined &&
       scope === "all" &&
       !request.query.trim() &&
       this.states.tab.loading &&
@@ -647,6 +761,7 @@ export class BrowserService {
     const key = JSON.stringify([
       this.version,
       this.options.searchStrategy,
+      request.browserId,
       searchScope,
       request.query,
     ]);
@@ -657,6 +772,7 @@ export class BrowserService {
             request.query,
             searchScope,
             () => token !== this.searchToken,
+            request.browserId,
           );
     if (token !== this.searchToken || request.version !== this.version)
       throw new Error("STALE_RESULT");

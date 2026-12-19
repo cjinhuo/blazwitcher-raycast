@@ -131,6 +131,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts tests/*.test.mjs",
     "check": "npm run build && npm run typecheck && npm test && npm run lint",
+    "test:spaces": "tsx scripts/inspect-spaces.ts",
     "test:live": "tsx scripts/inspect-live.ts",
     "test:local": "tsx scripts/inspect-local.ts",
     "publish": "node -e \"console.error('Generate a production checkout first; see docs/store-submission.md.'); process.exit(1)\"",

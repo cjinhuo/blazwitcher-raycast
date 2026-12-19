@@ -5,7 +5,8 @@ export type ResultActionKind = "open" | "newTab" | "here" | "copy";
 export type ActionId =
   | `${Source}.open`
   | `${Source}.here`
-  | `source.${Scope}`
+  | `source.${Scope | "space"}`
+  | "filterBrowser"
   | "newTab"
   | "copy"
   | "toggleDetail";
@@ -36,6 +37,18 @@ export const actionDefinitions: ActionDefinition[] = [
     group: "common" as const,
     defaultShortcut: `cmd+shift+${index}`,
   })),
+  {
+    id: "source.space",
+    title: "Search ego lite Spaces",
+    group: "common",
+    defaultShortcut: null,
+  },
+  {
+    id: "filterBrowser",
+    title: "Filter by Browser",
+    group: "common",
+    defaultShortcut: null,
+  },
   ...(["tab", "bookmark", "history"] as const).flatMap((source) => [
     {
       id: `${source}.open` as const,

@@ -26,6 +26,15 @@ export function hasUnlinkedChromeExecutable(output: string, pid: string) {
   });
 }
 
+// execFile 的 message 包含整段 JXA 和参数，里面的错误码和网址都不是诊断依据。
+export function browserErrorMessage(error: unknown) {
+  if (error instanceof Error && "stderr" in error) {
+    if ("killed" in error && error.killed) return "ETIMEDOUT";
+    return String(error.stderr || ("code" in error ? error.code : ""));
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** 仅在自动化失败时调用；多实例或诊断失败时不猜测具体原因。 */
 export async function chromeExecutableWasReplaced(
   run: DiagnosticCommand = runDiagnostic,
@@ -56,7 +65,7 @@ export async function diagnoseChromeAutomationError(
   error: unknown,
   inspect = chromeExecutableWasReplaced,
 ): Promise<unknown> {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = browserErrorMessage(error);
   if (message.includes("-1743") && (await inspect()))
     return new Error("CHROME_RESTART_REQUIRED", { cause: error });
   return error;

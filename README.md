@@ -1,63 +1,175 @@
-# Blazwitcher for Raycast
+<p align="center">
+  <img src="assets/extension-icon.png" width="68" alt="">
+</p>
+<h1 align="center">Blazwitcher for Raycast</h1>
+<p align="center">
+  <strong>Remember the page. Forget which window it was in.</strong><br>
+  Search across Google Chrome profiles and ego lite Spaces in one Raycast command.
+</p>
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a>　·　<a href="#enable-both-browsers">Setup</a>　·　<a href="#find-an-ego-lite-space">Spaces</a>　·　<a href="#assign-your-own-shortcuts">Shortcuts</a>　·　<a href="#tune-your-search">Search settings</a>
+</p>
 
-[简体中文](README.zh-CN.md) · [Raycast Store](https://www.raycast.com/julian0197/blazwitcher) · [Development guide](CONTRIBUTING.md)
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="media/multi-browser.png">
+    <img src="media/filter-by-browser.gif" width="820" alt="One xmzb query across both browsers, narrowed to Chrome, then ego lite, then back to all six results">
+  </picture>
+</p>
+<p align="center">
+  <kbd>xmzb</kbd>　6 results　→　3 in Chrome　→　3 in ego lite　→　6 together
+  <br><sub>Step-by-step captures of Raycast with sample data. <a href="media/multi-browser.png">View the combined list</a></sub>
+</p>
 
-**Find a page even when you forget where you left it.** Run **Search Browser** on macOS and type a title, a domain, or Pinyin initials. One list brings together open tabs, bookmarks, and history from Google Chrome and ego lite. You can also look up an ego lite Space by a recent page title.
+You opened the weekly report in two accounts. Now you need the design review. Open **Search Browser** and type `xmzb`, the Pinyin initials of 项目周报. The labels on the right tell you which account each page belongs to. Press <kbd>⌘ K</kbd> → **Filter by Browser** → **ego lite** to narrow the list.
 
-Try `xmzb` for “项目周报”, `shangxiawen` for “上下文”, or `skills github.com` to narrow a title by domain.
+| Google Chrome                                                                                                                | ego lite                                                                                                            |
+| :--------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| ![Two Chrome profiles have the same weekly URL open, with one more match in history](media/filter-chrome.png)                | ![A Studio tab and two Spaces with the report in their recent titles](media/filter-ego.png)                         |
+| **Work** and **Personal** each have a tab open at `/weekly`. Select either one and press <kbd>↵</kbd> to switch to that tab. | **Studio** has a live tab. **Design Studio** and **Product Launch** both mention the report in their recent titles. |
 
-![Finding Chinese pages with Pinyin initials in Raycast](media/pinyin-search.gif)
+The browser filter lasts for this command session. Choose **All Selected Browsers** to bring both back without retyping the query.
 
-## Set up the development build
+## Enable both browsers
 
-The multi-browser features described here are in this checkout. The [Store release](https://www.raycast.com/julian0197/blazwitcher) may differ. With Raycast installed and Node.js 22.22.2 or later, run these commands in the repository.
+This guide covers the multi-browser development build. The [Raycast Store](https://www.raycast.com/julian0197/blazwitcher) hosts the published version. To run this checkout, install [Raycast for macOS](https://www.raycast.com/) and Node.js 22.22.2 or later, then run these commands in the project directory.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-1. Launch each browser you want to search at least once. Open the **Development** copy of **Search Browser** in Raycast.
-2. Press `⌘K` and choose **Browsers and Profiles**. Chrome's most recent profile is the default. For a combined search, choose **All Profiles** for ego lite and **Selected Profiles** for Chrome, then select your work and personal profiles.
-3. Choose **Save Browser Settings**. Raycast remembers the selection. When macOS requests Automation access for a browser, allow it if you want to list and switch tabs.
+1. Launch Chrome and ego lite at least once. Open the **Development** copy of **Search Browser** in Raycast.
+2. Press <kbd>⌘ K</kbd> → **Browsers and Profiles**. Initially, only Chrome is enabled. Bookmarks and history come from its most recent profile.
+3. Set **Google Chrome** to **All Profiles** and change **ego lite** from **Off** to **Most Recent Profile**. Press <kbd>⌘ ↵</kbd> to save. Your current query now searches both browsers.
 
-For Space search, keep ego lite running and make its [ego-browser CLI](https://github.com/citrolabs/ego-lite) available at `~/.local/bin/ego-browser` or on Raycast's `PATH`. Other sources work independently.
+![Starting with three Chrome results, enable ego lite in Browsers and Profiles and return to six results for the same query](media/enable-browsers.gif)
 
-## Search by what you remember
+Allow Raycast to control each browser when macOS asks for Automation access. This enables listing and switching live tabs. Bookmarks and history load independently. Space search also needs the [ego-browser CLI](#find-an-ego-lite-space).
 
-| Type            | Search                                          |
-| --------------- | ----------------------------------------------- |
-| `xmzb`          | All enabled sources, including Spaces           |
-| `/s design`     | Only ego lite Space names and recent tab titles |
-| `/t github.com` | Live tabs and Space results                     |
-| `/b docs`       | Bookmarks from selected profiles                |
-| `/h react`      | Recently visited pages                          |
+### Pick the profiles you want
 
-Use the dropdown to switch sources without retyping. `⌘⇧0` through `⌘⇧3` select all sources, tabs, bookmarks, and history. Change bindings in **Shortcut Settings**. The default **Match Chrome Blaz** mode searches titles and domains. Choose **Full URL Search** in **Extension Preferences** for paths, parameters, and fragments.
+Each browser has its own setting. Choose **Selected Profiles**, then add names one at a time in **Profiles**. Keep at least one browser enabled and select at least one profile for each enabled browser.
 
-## Where Enter takes you
+![Search for /t launch, pick Work and Personal, then save. Launch experiments from Lab disappears and five results remain](media/select-profiles.gif)
 
-| Selected result     | What happens                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Live tab            | Focuses the tab by ID in its own browser. Two tabs with the same URL stay separate.                        |
-| Bookmark or history | Opens the original URL with its source browser and profile.                                                |
-| ego lite Space      | Shows ego lite. Press `⌥S` and choose **Open Space** in the grid. `⌘D` in Raycast shows the recent titles. |
+| Search every Chrome profile                                                             | Keep Work and Personal                                                                          |
+| :-------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- |
+| ![All Chrome profiles and the most recent ego lite profile](media/browser-settings.png) | ![Two Chrome profiles selected by name, with ego lite unchanged](media/selected-profiles.png)   |
+| **All Profiles** includes `Launch experiments` from Lab.                                | **Selected Profiles** leaves Lab out. The same `/t launch` query goes from six results to five. |
 
-**Spaces and profiles are independent.** Several Spaces can share one profile. Space results carry a numeric ID so duplicate names remain distinct. [ego lite's public API](https://github.com/citrolabs/ego-lite/blob/main/docs/native-bindings-api.md#task-spaces) provides recent titles without taking control. A recent title cannot identify an individual tab. Only tabs exposed by macOS Automation support direct focus. [Opening a background Space](https://github.com/citrolabs/ego-lite/issues/843) still requires the grid.
+**Most Recent Profile** follows the last profile used. **Off** disables the browser. Saved choices filter bookmarks, history, and Chrome tabs with known profiles. Chrome tabs with unknown profiles stay visible. Enabling ego lite includes all accessible ego lite tabs and Spaces.
 
-Profile selection applies to bookmarks and history. With saved browser settings, Chrome also filters tabs whose profile can be identified. Unidentified Chrome tabs and accessible ego lite tabs remain visible. Incognito tabs are off by default.
+## Find an ego lite Space
 
-For page results, `⌘C` copies the full URL. `⌘↵` opens a new tab and `⇧↵` replaces the current tab in the source browser's window captured when the command opened. That window may use a different profile. Use `↵` on a bookmark or history result to keep its original profile. If a captured target disappears, the action stops.
+Keep ego lite running and install [ego-browser](https://github.com/citrolabs/ego-lite) at `~/.local/bin/ego-browser` or on Raycast’s `PATH`. You can skip this for tabs, bookmarks, and history.
 
-## Loading, privacy, and troubleshooting
+**Remember the report but forgot the Space name?** Type `/s xmzb`. Recent tab titles can match even when the name of the Space contains none of your keywords. Press <kbd>⌘ D</kbd> and use <kbd>↑</kbd> <kbd>↓</kbd> to compare the matches.
 
-- In combined searches, the first available results appear while other sources load. History defaults to the last 14 days, with a combined limit of 1,000 rows. A slow or unavailable source has its own status.
-- The optional **Startup Cache** holds up to 100 bookmarks and 100 history rows per profile for five minutes, subject to a shared 512 KiB budget. Use **Clear Startup Cache** to remove it. Tabs, Space titles, and page content stay out of this cache.
-- In Chrome-only searches, the optional [Raycast Browser Extension](https://www.raycast.com/browser-extension) adds page text to `⌘D`. With ego lite enabled, preview shows metadata to avoid mixing tab IDs between browsers.
-- Missing tabs? Check **System Settings → Privacy & Security → Automation → Raycast** for that browser, then choose **Recheck … Tab Access**. Missing Spaces? Check the CLI and **Source Status**. Search and indexing run locally.
+![Four Spaces narrow to two recent-title matches. Compare their details and enter /s #4 to isolate Design Studio](media/find-spaces.gif)
 
-## Verify locally
+| #4　Design Studio                                                                                         | #9　Product Launch                                                                                 |
+| :-------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
+| ![User-controlled, pinned Design Studio with Design Review in its recent titles](media/space-preview.png) | ![Agent-controlled Product Launch with Release notes in its recent titles](media/space-launch.png) |
+| **Design Review** and **Mobile layouts** point to the design work.                                        | **Release notes** and **Rollout plan** point to the launch announcement.                           |
 
-`npm run check` runs the build, type checks, tests, and lint. `npm run test:local` measures profile files and indexing. `npm run test:live` also reads live tabs and Spaces, may request Automation access, and prints counts and timings only. It does not measure the Raycast window opening.
+- **Know the number?** Use `/s #4` for an exact match. Use `/s` alone to list Spaces. Run **Refresh Tabs and Spaces** from <kbd>⌘ K</kbd> to pick up changes.
+- **Ready to return?** On a live tab, <kbd>↵</kbd> switches directly to it. On a Space, <kbd>↵</kbd> brings ego lite forward. Press <kbd>⌥ S</kbd>, choose the Space in the grid, then select **Open Space**. Use <kbd>⌘ C</kbd> to copy a named Space’s name.
 
-[Engineering notes](docs/多浏览器技术方案.md) · [Verification](docs/验证记录.md) · [Browser edition](https://github.com/cjinhuo/blazwitcher) · [Search engine](https://github.com/cjinhuo/text-search-engine) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+The [Space interface](https://github.com/citrolabs/ego-lite/issues/843) provides recent titles but cannot activate arbitrary background Spaces directly. Blazwitcher reads the list without taking control of any Space.
+
+## Search tabs, bookmarks, and history
+
+Leave a space after a prefix. The source menu at the top right also lets you switch sources while keeping your keywords. With a Chinese input method, `、s` and `／s` work too.
+
+| What you remember                | Type        | What the demo finds                                      |
+| :------------------------------- | :---------- | :------------------------------------------------------- |
+| A launch checklist you left open | `/t launch` | Live tabs and related Spaces                             |
+| Brand assets you saved           | `/b launch` | Two Chrome bookmarks and one ego lite bookmark           |
+| A launch retrospective           | `/h launch` | One history entry from each browser                      |
+| A workspace for the launch       | `/s launch` | Product Launch by name and Engineering by a recent title |
+
+![Switch among tabs, bookmarks, history, and Spaces for launch, check the bookmark action and refresh the Space list](media/switch-sources.gif)
+
+### One bookmark list, two destinations
+
+| Select Launch calendar                                                                      | Select Launch kit                                                                     |
+| :------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------ |
+| ![Launch calendar is selected with Open in Chrome at the bottom](media/chrome-bookmark.png) | ![Launch kit is selected with Open in ego lite at the bottom](media/ego-bookmark.png) |
+| <kbd>↵</kbd> opens in **Chrome · Work**                                                     | <kbd>↵</kbd> opens in **ego lite · Studio**                                           |
+
+When accounts matter, use plain <kbd>↵</kbd> for bookmarks and history. It opens the page in the original browser and profile.
+
+| Page action     | Default        | Destination                                                                      |
+| :-------------- | :------------- | :------------------------------------------------------------------------------- |
+| Switch to a tab | <kbd>↵</kbd>   | The original tab, located by browser and tab ID even after a reorder             |
+| Open a new tab  | <kbd>⌘ ↵</kbd> | The source browser window captured at launch. If there was no window, create one |
+| Replace a page  | <kbd>⇧ ↵</kbd> | The tab captured at launch, which may belong to another profile                  |
+| Copy URL        | <kbd>⌘ C</kbd> | The full address goes to the clipboard                                           |
+
+If a captured target closes, the action stops. Reopen **Search Browser** to capture a new window and tab.
+
+## Assign your own shortcuts
+
+Press <kbd>⌘ K</kbd> → **Shortcut Settings**. With both browsers enabled, find these two empty fields, enter the example bindings, and press <kbd>⌘ ↵</kbd> to **Save Shortcuts**.
+
+| Field                      | Enter       | Try it                                                      |
+| :------------------------- | :---------- | :---------------------------------------------------------- |
+| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> keeps `xmzb` and shows just the two Spaces |
+| **Filter by Browser**      | `cmd+opt+f` | <kbd>⌘ ⌥ F</kbd> opens the browser menu directly            |
+
+![Assign shortcuts to Space search and the browser filter. Use them to narrow six results to two Spaces and bring up the browser menu](media/configure-shortcuts.gif)
+
+<kbd>⌘ ⇧ 0</kbd> through <kbd>⌘ ⇧ 3</kbd> select all sources, tabs, bookmarks, and history. If macOS uses <kbd>⌘ ⇧ 3</kbd> for screenshots, type `/h` or rebind **Search History**. Clear a field to disable its extra shortcut. The action stays in the menu. [View the shortcut form](media/shortcut-settings.png)
+
+## Tune your search
+
+**Only remember the word `weekly` in the URL?** Open <kbd>⌘ K</kbd> → **Extension Preferences** and change **Search Mode**. [View the preferences window](media/extension-preferences.png)
+
+| Match Chrome Blaz · Default                                                                              | Full URL Search                                                                |
+| :------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| ![No results when weekly appears only in a URL path](media/title-domain.png)                             | ![Full URL Search finds the weekly path in two profiles](media/full-url.png)   |
+| Searches titles and domains. In the example, `weekly` only appears in the path, so there are no matches. | Also searches paths, query strings, and fragments. Both `/weekly` tabs appear. |
+
+Press <kbd>⌘ D</kbd> to see which part of the URL matched and check the profile and tab group.
+
+![Move between Work and Personal. The detail panel highlights weekly in the path for both profiles](media/profile-preview.gif)
+
+| Extension Preferences                                  | Default | When to change it                                                                                          |
+| :----------------------------------------------------- | :------ | :--------------------------------------------------------------------------------------------------------- |
+| **Strict Search**                                      | Off     | Require consecutive English characters. `rct` stops matching React. Pinyin and Chinese initials still work |
+| **History Date Range (Days)**                          | 14 days | Increase for older pages. Enter `0` to remove the date cutoff                                              |
+| **History Reading Limit**                              | 1,000   | Read more recent records across all profiles, up to 100,000                                                |
+| **History Result Count** and **Bookmark Result Count** | 10 each | Show 1–20 results per source                                                                               |
+| **Top Suggestions**                                    | 2       | Promote 1–10 matches. Promoted results still count toward their source limits                              |
+
+<details>
+<summary><strong>More searches</strong>　Pinyin, English, and domains</summary>
+
+These earlier Chrome-only recordings show how `sxw` and `shangxiawen` both find 上下文. Add a domain or another word, separated by a space, to narrow the list.
+
+| Pinyin and initials                                                                                       | English and a domain                                                     |
+| :-------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
+| ![Use sxw and shangxiawen to find Chinese titles, then refine with another word](media/pinyin-search.gif) | ![Start with skills github.com and add openai](media/english-search.gif) |
+
+[Combine Pinyin and a domain](media/domain-search.gif) · [Preview Chrome page content](media/page-preview.gif)
+
+</details>
+
+## Local data and troubleshooting
+
+Search runs locally. **Incognito Tabs** is off by default. If enabled, incognito tabs stay in memory. **Startup Cache** is on by default and can reuse up to 100 bookmarks and 100 history entries per profile for five minutes across a shared 512 KiB budget. It excludes tabs, Spaces, and page text. Run **Clear Startup Cache** or turn it off in preferences.
+
+| Symptom                      | First check                                                                                                                                                                                                 |
+| :--------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Only Chrome appears          | Open the development build and enable ego lite in **Browsers and Profiles**. **Filter by Browser** appears when both are enabled                                                                            |
+| No Spaces                    | Start ego lite, check the CLI path, then run **Refresh Tabs and Spaces**. Try the Space name if an older title has dropped off the recent list                                                              |
+| No live tabs                 | Check **System Settings → Privacy & Security → Automation → Raycast** and recheck tab access in the action panel                                                                                            |
+| Missing bookmarks or history | Check **Source Status**, your profiles, and the reading limit. Temporary filters search within the records already loaded                                                                                   |
+| No page text in the preview  | With ego lite enabled, previews show metadata because tab IDs can overlap. Chrome-only mode can preview supported live tabs with the [Raycast Browser Extension](https://www.raycast.com/browser-extension) |
+
+## Development and verification
+
+`npm run check` builds, type-checks, tests, and lints the extension. Run `npm run test:local` for local files and indexing, `npm run test:live` for running browsers, and `npm run test:spaces` for Space IDs, recent titles, and control state in both search modes. Live checks may trigger macOS Automation prompts.
+
+[Contributing](CONTRIBUTING.md) · [Verification notes](docs/验证记录.md) · [Demo guide](docs/media-guide.md) · [Changelog](CHANGELOG.md) · [Browser edition](https://github.com/cjinhuo/blazwitcher) · [Search engine](https://github.com/cjinhuo/text-search-engine) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

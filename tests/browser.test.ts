@@ -327,3 +327,40 @@ test("readTabGroups 过滤过期会话并让最新会话在同 tabId 碰撞时�
     const filtered = await readTabGroups([oldProfile], 3000);
     assert.equal(filtered.size, 0);
   }));
+
+test("损坏的书签节点和重复 ID 不影响同文件的正常条目", () => {
+  const profile = { id: "Default", path: "/unused", name: "Demo" };
+  const rows = parseBookmarks(
+    {
+      roots: {
+        bar: {
+          name: {},
+          children: [
+            null,
+            { type: "url", name: 42, url: "https://example.org/", id: "7" },
+            {
+              type: "url",
+              name: "文档",
+              url: "https://example.org/docs",
+              id: "7",
+            },
+            {
+              type: "url",
+              name: "周报",
+              url: "https://example.org/report",
+              guid: {},
+            },
+          ],
+        },
+      },
+    },
+    profile,
+    "Bookmarks",
+  );
+  assert.deepEqual(
+    rows.map((row) => row.title),
+    ["", "文档", "周报"],
+  );
+  assert.equal(new Set(rows.map((row) => row.id)).size, 3);
+  assert.ok(rows.every((row) => row.folder === ""));
+});

@@ -13,6 +13,10 @@ function run(argv) {
     }
   } catch (error) {}
   function sameIds(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function liveWindowIds() {
+    if (typeof chrome.windows.id === "function") return chrome.windows.id();
+    return chrome.windows().map(function(window) { return window.id(); });
+  }
   function tabValues(window, name) {
     var collection = window.tabs;
     if (typeof collection[name] === "function") return collection[name]();
@@ -22,10 +26,13 @@ function run(argv) {
     if (!chrome.running()) return JSON.stringify({ running: false, tabs: [] });
     try {
       var result = [];
-      var windows = chrome.windows();
-      var windowIds = windows.map(function(window) { return window.id(); });
-      for (var w = 0; w < windows.length; w++) {
-        var window = windows[w];
+      // 批量读取窗口 ID，后续按 ID 引用，窗口前后切换时不跨窗口读取。
+      var windowIds = liveWindowIds();
+      var windows = typeof chrome.windows.byId === "function" ? null : chrome.windows();
+      for (var w = 0; w < windowIds.length; w++) {
+        var window = windows ? windows[w] : chrome.windows.byId(Number(windowIds[w]));
+        if (windows && (!window || String(window.id()) !== String(windowIds[w])))
+          throw new Error("TABS_CHANGED_DURING_READ");
         var incognito = window.mode() === "incognito";
         if (incognito && argv[0] !== "true") continue;
         var ids = tabValues(window, "id");
@@ -44,7 +51,7 @@ function run(argv) {
           });
         }
       }
-      if (!sameIds(windowIds, chrome.windows().map(function(window) { return window.id(); })))
+      if (!sameIds(windowIds, liveWindowIds()))
         throw new Error("TABS_CHANGED_DURING_READ");
       return JSON.stringify({ running: true, tabs: result, startedAt: startedAt });
     } catch (error) {
@@ -56,7 +63,16 @@ function run(argv) {
 }
 `;
 
+const tabIdsHelper = String.raw`
+function tabIds(window) {
+  return typeof window.tabs.id === "function"
+    ? window.tabs.id()
+    : window.tabs().map(function(tab) { return tab.id(); });
+}
+`;
+
 export const FOCUS_TAB_SCRIPT = String.raw`
+${tabIdsHelper}
 function run(argv) {
   var target = String(argv[0] || "");
   if (!/^[1-9][0-9]*$/.test(target)) throw new Error("INVALID_TAB_ID");
@@ -67,9 +83,7 @@ function run(argv) {
     var found = false;
     for (var w = 0; w < windows.length; w++) {
       var window = windows[w];
-      var ids = typeof window.tabs.id === "function"
-        ? window.tabs.id()
-        : window.tabs().map(function(tab) { return tab.id(); });
+      var ids = tabIds(window);
       for (var t = 0; t < ids.length; t++) {
         if (String(ids[t]) !== target) continue;
         found = true;
@@ -102,6 +116,7 @@ function run(argv) {
 `;
 
 export const OPEN_URL_SCRIPT = String.raw`
+${tabIdsHelper}
 function run(argv) {
   var payload = JSON.parse(argv[0]);
   if (!/^(https?|file|chrome|about):/i.test(payload.url)) throw new Error("UNSUPPORTED_URL");
@@ -125,14 +140,13 @@ function run(argv) {
     if (!chrome.running()) chrome.launch();
     window = chrome.Window({ mode: "normal" });
     chrome.windows.push(window);
+    // 插入后 JXA 的构造对象不能可靠地作为 tabs.push 的父对象。
+    window = chrome.windows.byId(Number(window.id()));
   }
   if (payload.mode === "here") {
-    var tabs = window.tabs();
-    var tab;
-    for (var t = 0; t < tabs.length; t++) {
-      if (String(tabs[t].id()) === target.tabId) { tab = tabs[t]; break; }
-    }
-    if (!tab) throw new Error("TARGET_TAB_NOT_FOUND");
+    var tabs = tabIds(window);
+    if (!tabs.some(function(id) { return String(id) === target.tabId; }))
+      throw new Error("TARGET_TAB_NOT_FOUND");
     // 使用对象 ID 引用写入；活动标签和索引变化不会改变写入目标。
     window.tabs.byId(Number(target.tabId)).url = payload.url;
   } else {
@@ -140,9 +154,9 @@ function run(argv) {
     window.tabs.push(created);
     target = { tabId: String(created.id()) };
   }
-  var currentTabs = window.tabs();
+  var currentTabs = tabIds(window);
   for (var i = 0; i < currentTabs.length; i++) {
-    if (String(currentTabs[i].id()) === target.tabId) {
+    if (String(currentTabs[i]) === target.tabId) {
       window.activeTabIndex = i + 1;
       break;
     }

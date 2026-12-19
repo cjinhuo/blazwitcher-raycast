@@ -94,3 +94,15 @@ test("Space 专用前缀只在启用 ego lite 后生效，切换来源保留输�
     scope: "bookmark",
   });
 });
+
+test("中文标点输入也可筛选来源，只接受独立前缀", () => {
+  for (const prefix of ["、", "／"]) {
+    assert.deepEqual(parseQuery(prefix + "s 项目周报", "all"), {
+      scope: "space",
+      text: "项目周报",
+    });
+    assert.equal(parseQuery(prefix + "s #4", "all", false).scope, "all");
+    assert.equal(parseQuery(prefix + "test", "all").scope, "all");
+    assert.equal(parseQuery("中文" + prefix + "h 前端", "all").scope, "all");
+  }
+});

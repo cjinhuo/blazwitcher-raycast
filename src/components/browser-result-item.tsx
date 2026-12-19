@@ -12,6 +12,12 @@ const icons: Record<Source, Icon> = {
   bookmark: Icon.Bookmark,
   history: Icon.Clock,
 };
+export function compactLabel(text: string) {
+  const characters = Array.from(text);
+  return characters.length <= 12
+    ? text
+    : `${characters.slice(0, 8).join("")}…${characters.slice(-3).join("")}`;
+}
 const tabGroupColors: Record<ChromeTabGroupColor, string> = {
   grey: "#9AA0A6",
   blue: "#1A73E8",
@@ -26,12 +32,16 @@ const tabGroupColors: Record<ChromeTabGroupColor, string> = {
 
 export function BrowserResultItem({
   entry,
+  compactSource,
+  disambiguateProfile,
   favicon,
   showDetail,
   detail,
   actions,
 }: {
   entry: BrowserEntry;
+  compactSource?: boolean;
+  disambiguateProfile?: boolean;
   favicon?: string;
   showDetail: boolean;
   detail?: List.Item.Props["detail"];
@@ -54,26 +64,35 @@ export function BrowserResultItem({
       }
       title={{ value: displayTitle(entry.title), tooltip: entry.title }}
       subtitle={showDetail ? undefined : { value: subtitle, tooltip: subtitle }}
-      accessories={showDetail ? undefined : resultAccessories(entry)}
+      accessories={
+        showDetail
+          ? undefined
+          : resultAccessories(entry, compactSource, disambiguateProfile)
+      }
       detail={detail}
       actions={actions}
     />
   );
 }
 
-function resultAccessories(entry: BrowserEntry) {
+function resultAccessories(
+  entry: BrowserEntry,
+  compactSource?: boolean,
+  disambiguateProfile?: boolean,
+) {
   const accessories: List.Item.Accessory[] = [];
   if (entry.source === "tab" && entry.tabGroup)
     accessories.push({
       tag: {
-        value: entry.tabGroup.title || "Tab Group",
+        value: compactLabel(entry.tabGroup.title || "Tab Group"),
         color: tabGroupColors[entry.tabGroup.color],
       },
-      tooltip: "Tab group",
+      tooltip: entry.tabGroup.title || "Tab group",
     });
   if (entry.source === "tab" && entry.active)
     accessories.push({
-      tag: { value: "Active Tab", color: Color.Green },
+      icon: { source: Icon.CircleFilled, tintColor: Color.Green },
+      tooltip: "Active tab in its window",
     });
   if (entry.incognito)
     accessories.push({ icon: Icon.EyeDisabled, tooltip: "Incognito tab" });
@@ -87,18 +106,26 @@ function resultAccessories(entry: BrowserEntry) {
   }
   const browser = entry.browserId === "egolite" ? "ego lite" : "Chrome";
   const profile = entry.profile;
+  const profileLabel =
+    profile && disambiguateProfile
+      ? `${compactLabel(profile.name)} (${profile.id})`
+      : profile && compactLabel(profile.name);
   const space = entry.spaceId !== undefined && !entry.tabId;
+  if (space && entry.spacePinned)
+    accessories.push({ icon: Icon.Pin, tooltip: "Pinned Space" });
   accessories.push({
     text: space
       ? `ego lite · Space #${entry.spaceId}`
-      : [browser, profile?.name, sourceNames[entry.source]]
-          .filter(Boolean)
-          .join(" · "),
+      : compactSource
+        ? sourceNames[entry.source]
+        : [browser, profileLabel, sourceNames[entry.source]]
+            .filter(Boolean)
+            .join(" · "),
     tooltip: space
       ? "Recent titles only. Use ⌥S in ego lite to open this Space."
       : profile
         ? `${browser} · ${profile.name} (${profile.id})`
-        : `${browser} · All profiles`,
+        : `${browser} · Profile unknown`,
   });
   return accessories;
 }

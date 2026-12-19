@@ -18,6 +18,7 @@ import {
   browserIds,
   browserSettingsKey,
 } from "../browser/registry";
+import { isScope } from "../browser/service-types";
 import { readBrowserSelection } from "../browser/selection";
 import { BrowserSettings } from "./browser-settings";
 import { BrowserActions } from "./browser-actions";
@@ -28,7 +29,7 @@ import { useBrowserSearch } from "../hooks/use-browser-search";
 import { useFavicons } from "../hooks/use-favicons";
 import { usePagePreview } from "../hooks/use-page-preview";
 import { ResultDetail } from "./result-detail";
-import { BrowserResultItem } from "./browser-result-item";
+import { BrowserResultItem, compactLabel } from "./browser-result-item";
 import { raycastShortcut } from "../shortcuts";
 import { parseQuery, switchScope } from "../search/query";
 import { createResultSections } from "../search/result-sections";
@@ -59,6 +60,11 @@ interface Session {
   captures: Partial<Record<BrowserId, CapturedContext>>;
 }
 
+interface SearchInput {
+  input: string;
+  scope: SearchScope;
+}
+
 function startSession(
   browsers?: BrowserSelection,
   previous?: Session,
@@ -78,6 +84,11 @@ function startSession(
 
 export default function SearchBrowser() {
   const [session, setSession] = useState<Session | null>();
+  // 配置改变时保留原生 List 实例。重新挂载会让 Raycast 来源下拉框停留在旧值。
+  const [search, setSearch] = useState<SearchInput>({
+    input: "",
+    scope: "all",
+  });
   useEffect(() => {
     let live = true;
     void LocalStorage.getItem<string>(browserSettingsKey)
@@ -91,7 +102,7 @@ export default function SearchBrowser() {
       live = false;
     };
   }, []);
-  const save = async (selection: BrowserSelection) => {
+  const save = async (selection: BrowserSelection, resetView?: () => void) => {
     const raw = JSON.stringify(selection);
     const browsers = readBrowserSelection(raw);
     // 相同设置保留当前服务和结果引用，避免暂停后让现有操作失效。
@@ -101,14 +112,32 @@ export default function SearchBrowser() {
     )
       return;
     await LocalStorage.setItem(browserSettingsKey, raw);
+    resetView?.();
+    if (session?.browsers?.egolite && !browsers?.egolite) {
+      setSearch(({ input, scope }) => {
+        const query = parseQuery(input, scope, true);
+        return {
+          input: query.scope === "space" ? query.text : input,
+          scope: scope === "space" ? "all" : scope,
+        };
+      });
+    }
     setSession(startSession(browsers, session ?? undefined));
   };
-  if (session === undefined) return <List isLoading={true} />;
+  if (session === undefined)
+    return (
+      <List
+        isLoading={true}
+        searchText={search.input}
+        onSearchTextChange={(input) => setSearch({ input, scope: "all" })}
+      />
+    );
   if (!session) return <BrowserSettings onSave={save} recovery />;
   return (
     <BrowserSearch
-      key={JSON.stringify(session.browsers)}
       session={session}
+      search={search}
+      setSearch={setSearch}
       onSave={save}
     />
   );
@@ -116,10 +145,14 @@ export default function SearchBrowser() {
 
 function BrowserSearch({
   session,
+  search: { input, scope: selectedScope },
+  setSearch,
   onSave,
 }: {
   session: Session;
-  onSave: (selection: BrowserSelection) => Promise<void>;
+  search: SearchInput;
+  setSearch: (search: SearchInput) => void;
+  onSave: (selection: BrowserSelection, resetView: () => void) => Promise<void>;
 }) {
   const { browsers, captures } = session;
   const preferences = getPreferenceValues<Preferences>();
@@ -160,8 +193,7 @@ function BrowserSearch({
     ],
   );
   const shortcuts = useShortcuts();
-  const [input, setInput] = useState("");
-  const [selectedScope, setSelectedScope] = useState<SearchScope>("all");
+  const [browserId, setBrowserId] = useState<BrowserId>();
   const [selectedId, setSelectedId] = useState<string | null>();
   const [showDetail, setShowDetail] = useState(false);
   // 不注册不可用能力的动作和快捷键，避免进入只有安装提示的详情栏。
@@ -169,9 +201,21 @@ function BrowserSearch({
     Boolean(browsers?.egolite) || environment.canAccess(BrowserExtension);
   const detailVisible = detailAvailable && showDetail;
   const spaces = Boolean(browsers?.egolite);
+  const multipleBrowsers = Boolean(browsers?.chrome && browsers.egolite);
+  const browserName = browserId && browserDefinition(browserId).name;
   const query = parseQuery(input, selectedScope, spaces);
-  const state = useBrowserSearch(options, query.text, query.scope);
+  const state = useBrowserSearch(options, query.text, query.scope, browserId);
   const { page, snapshot } = state;
+  const duplicateProfiles = useMemo(() => {
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const profile of snapshot?.profiles ?? []) {
+      const key = `${profile.browserId ?? "chrome"}:${compactLabel(profile.name)}`;
+      if (seen.has(key)) duplicates.add(key);
+      seen.add(key);
+    }
+    return duplicates;
+  }, [snapshot?.profiles]);
   const activeEntry =
     page?.results.find(({ entry }) => entry.id === selectedId)?.entry ??
     page?.results[0]?.entry;
@@ -186,54 +230,174 @@ function BrowserSearch({
     page?.version ?? -1,
     !browsers?.egolite,
   );
-  const cached = Object.entries(snapshot?.states ?? {}).some(
+  const states =
+    (browserId && snapshot?.browserStates?.[browserId]) ?? snapshot?.states;
+  const cached = Object.entries(states ?? {}).some(
     ([source, state]) =>
       state.cached && (query.scope === "all" || query.scope === source),
   );
   const busy =
     state.searching ||
-    Object.values(snapshot?.states ?? {}).some((source) => source.loading);
-  const warnings = Object.entries(snapshot?.states ?? {}).flatMap(
-    ([source, status]) =>
-      status.warnings.map(
-        (warning) => `${sourceNames[source as Source]}: ${warning}`,
-      ),
+    Object.values(states ?? {}).some((source) => source.loading);
+  const warnings = Object.entries(states ?? {}).flatMap(([source, status]) =>
+    status.warnings.map(
+      (warning) => `${sourceNames[source as Source]}: ${warning}`,
+    ),
   );
   if (state.error) warnings.push(state.error);
   if (shortcuts.error) warnings.push(shortcuts.error);
-  const selectScope = (scope: SearchScope) => {
-    const next = switchScope(input, scope, spaces);
+  const updateSearch = (next: SearchInput) => {
     const nextQuery = parseQuery(next.input, next.scope, spaces);
+    if (nextQuery.scope === "space" && browserId === "chrome")
+      setBrowserId(undefined);
     if (nextQuery.text !== query.text || nextQuery.scope !== query.scope) {
       state.cancel();
       setSelectedId(undefined);
     }
-    setInput(next.input);
-    setSelectedScope(next.scope);
+    setSearch(next);
   };
-
-  const failed = browserIds.filter((id) => snapshot?.tabWarnings?.[id]?.length);
-  const recheck = (browserId?: BrowserId) => async () => {
-    const toast = await showToast({
-      style: Toast.Style.Animated,
-      title: "Checking Tab Access…",
+  const saveBrowsers = (selection: BrowserSelection) =>
+    onSave(selection, () => {
+      state.resetSelection();
+      setBrowserId(undefined);
+      setSelectedId(undefined);
+      setShowDetail(false);
     });
-    try {
-      await state.service.recheckTabs(browserId);
-      const refreshed = state.service.snapshot();
-      const warning = browserId
-        ? refreshed.tabWarnings?.[browserId]?.[0]
-        : refreshed.states.tab.warnings[0];
-      toast.style = warning ? Toast.Style.Failure : Toast.Style.Success;
-      toast.title = warning
-        ? "Tab Access Still Unavailable"
-        : "Tab Access Restored";
-      toast.message = warning;
-    } catch {
-      toast.style = Toast.Style.Failure;
-      toast.title = "Could Not Check Tab Access";
+  const selectScope = (scope: SearchScope) => {
+    updateSearch(switchScope(input, scope, spaces));
+  };
+  const selectBrowser = (id?: BrowserId) => {
+    if (id === browserId) return;
+    state.cancel();
+    setSelectedId(undefined);
+    setBrowserId(id);
+    if (
+      id === "chrome" &&
+      (query.scope === "space" || selectedScope === "space")
+    ) {
+      setSearch({
+        input: query.scope === "space" ? query.text : input,
+        scope: "all",
+      });
     }
   };
+
+  const failed = browserIds.filter(
+    (id) =>
+      (!browserId || browserId === id) && snapshot?.tabWarnings?.[id]?.length,
+  );
+  const recheck =
+    (browserId?: BrowserId, refreshAll = false) =>
+    async () => {
+      const toast = await showToast({
+        style: Toast.Style.Animated,
+        title: refreshAll
+          ? "Refreshing Tabs and Spaces…"
+          : "Checking Tab Access…",
+      });
+      try {
+        await state.service.recheckTabs(browserId, refreshAll);
+        const refreshed = state.service.snapshot();
+        const warning = browserId
+          ? refreshed.tabWarnings?.[browserId]?.[0]
+          : refreshed.states.tab.warnings[0];
+        toast.style = warning ? Toast.Style.Failure : Toast.Style.Success;
+        toast.title = refreshAll
+          ? warning
+            ? "Some Sources Could Not Refresh"
+            : "Tabs and Spaces Refreshed"
+          : warning
+            ? "Tab Access Still Unavailable"
+            : "Tab Access Restored";
+        toast.message = warning;
+      } catch {
+        toast.style = Toast.Style.Failure;
+        toast.title = refreshAll
+          ? "Could Not Refresh Tabs and Spaces"
+          : "Could Not Check Tab Access";
+      }
+    };
+  const commonActions = (
+    <>
+      {multipleBrowsers && (
+        <ActionPanel.Submenu
+          title="Filter by Browser"
+          icon={Icon.AppWindow}
+          shortcut={raycastShortcut(shortcuts.bindings.filterBrowser)}
+        >
+          <Action
+            title="All Selected Browsers"
+            icon={!browserId ? Icon.Checkmark : Icon.AppWindow}
+            onAction={() => selectBrowser()}
+          />
+          {browserIds.map((id) => (
+            <Action
+              key={id}
+              title={browserDefinition(id).name}
+              icon={browserId === id ? Icon.Checkmark : Icon.AppWindow}
+              onAction={() => selectBrowser(id)}
+            />
+          ))}
+        </ActionPanel.Submenu>
+      )}
+      {spaces && snapshot && !snapshot.states.tab.loading && (
+        <Action
+          title="Refresh Tabs and Spaces"
+          icon={Icon.ArrowClockwise}
+          onAction={recheck(undefined, true)}
+        />
+      )}
+      {!busy &&
+        failed.map((id) => (
+          <Action
+            key={id}
+            title={`Recheck ${browserDefinition(id).name} Tab Access`}
+            icon={Icon.ArrowClockwise}
+            onAction={recheck(id)}
+          />
+        ))}
+      <Action.Push
+        title="Browsers and Profiles"
+        icon={Icon.AppWindow}
+        target={<BrowserSettings selection={browsers} onSave={saveBrowsers} />}
+      />
+      {!browsers && (
+        <ActionPanel.Submenu title="Switch Chrome Profile" icon={Icon.Person}>
+          <Action
+            title="All Profiles"
+            onAction={() => state.selectProfile("all")}
+          />
+          {snapshot?.profiles.map((profile) => (
+            <Action
+              key={profile.id}
+              title={
+                duplicateProfiles.has(`chrome:${compactLabel(profile.name)}`)
+                  ? `${profile.name} (${profile.id})`
+                  : profile.name
+              }
+              icon={
+                profile.id === snapshot.profileId ? Icon.Checkmark : Icon.Person
+              }
+              onAction={() => state.selectProfile(profile.id)}
+            />
+          ))}
+        </ActionPanel.Submenu>
+      )}
+      <Action
+        title="Clear Startup Cache"
+        icon={Icon.Trash}
+        onAction={async () => {
+          const cleared = state.service.clearPreviewCache();
+          await showToast({
+            style: cleared ? Toast.Style.Success : Toast.Style.Failure,
+            title: cleared
+              ? "Startup Cache Cleared"
+              : "Could Not Clear Startup Cache",
+          });
+        }}
+      />
+    </>
+  );
   const actions = (result?: SearchResult) => {
     const resolve = () => {
       if (!page || !result)
@@ -252,8 +416,10 @@ function BrowserSearch({
         shortcuts={shortcuts}
         scope={query.scope}
         selectScope={selectScope}
+        spacesAvailable={spaces}
+        browserFilterAvailable={multipleBrowsers}
         recheckTabs={
-          !busy && snapshot?.states.tab.warnings.length && !failed.length
+          !busy && states?.tab.warnings.length && !failed.length
             ? recheck()
             : undefined
         }
@@ -279,60 +445,7 @@ function BrowserSearch({
           )
         }
       >
-        {spaces && (
-          <Action
-            title={`Search ${browserDefinition("egolite").name} Spaces`}
-            icon={query.scope === "space" ? Icon.Checkmark : Icon.Layers}
-            onAction={() => selectScope("space")}
-          />
-        )}
-        {!busy &&
-          failed.map((id) => (
-            <Action
-              key={id}
-              title={`Recheck ${browserDefinition(id).name} Tab Access`}
-              icon={Icon.ArrowClockwise}
-              onAction={recheck(id)}
-            />
-          ))}
-        <Action.Push
-          title="Browsers and Profiles"
-          icon={Icon.AppWindow}
-          target={<BrowserSettings selection={browsers} onSave={onSave} />}
-        />
-        {!browsers && (
-          <ActionPanel.Submenu title="Switch Chrome Profile" icon={Icon.Person}>
-            <Action
-              title="All Profiles"
-              onAction={() => state.selectProfile("all")}
-            />
-            {snapshot?.profiles.map((profile) => (
-              <Action
-                key={profile.id}
-                title={profile.name}
-                icon={
-                  profile.id === snapshot.profileId
-                    ? Icon.Checkmark
-                    : Icon.Person
-                }
-                onAction={() => state.selectProfile(profile.id)}
-              />
-            ))}
-          </ActionPanel.Submenu>
-        )}
-        <Action
-          title="Clear Startup Cache"
-          icon={Icon.Trash}
-          onAction={async () => {
-            const cleared = state.service.clearPreviewCache();
-            await showToast({
-              style: cleared ? Toast.Style.Success : Toast.Style.Failure,
-              title: cleared
-                ? "Startup Cache Cleared"
-                : "Could Not Clear Startup Cache",
-            });
-          }}
-        />
+        {commonActions}
       </BrowserActions>
     );
   };
@@ -351,28 +464,29 @@ function BrowserSearch({
     <List
       isShowingDetail={detailVisible}
       filtering={false}
-      throttle={true}
       isLoading={busy}
       searchText={input}
       onSearchTextChange={(text) => {
         if (text === input) return;
-        const next = parseQuery(text, selectedScope, spaces);
-        if (next.text !== query.text || next.scope !== query.scope)
-          state.cancel();
-        setSelectedId(undefined);
-        setInput(text);
+        updateSearch({ input: text, scope: selectedScope });
       }}
       onSelectionChange={setSelectedId}
       searchBarPlaceholder={
-        browsers?.egolite
-          ? "Search Spaces, tabs, bookmarks, and history…"
-          : "Search tabs, bookmarks, and history with Pinyin…"
+        browserName
+          ? `Search ${browserName}…`
+          : browsers?.egolite
+            ? "Search Spaces, tabs, bookmarks, and history…"
+            : "Search tabs, bookmarks, and history with Pinyin…"
       }
       searchBarAccessory={
         <List.Dropdown
           tooltip="Search Sources"
           value={query.scope}
-          onChange={(value) => selectScope(value as SearchScope)}
+          onChange={(value) => {
+            if (value === query.scope) return;
+            if (isScope(value) || (spaces && value === "space"))
+              selectScope(value);
+          }}
         >
           {Object.entries(scopeNames)
             .filter(([value]) => spaces || value !== "space")
@@ -381,7 +495,7 @@ function BrowserSearch({
                 key={value}
                 value={value}
                 title={
-                  value === "tab" && browsers?.egolite
+                  value === "tab" && spaces && browserId !== "chrome"
                     ? "Tabs and Spaces"
                     : title
                 }
@@ -401,7 +515,7 @@ function BrowserSearch({
           title={section.title}
           subtitle={
             index === 0
-              ? `${resultSummary}${cached ? " · Loading full data" : ""}`
+              ? `${browserName ? browserName + " · " : ""}${resultSummary}${cached ? " · Loading full data" : ""}`
               : undefined
           }
         >
@@ -409,6 +523,10 @@ function BrowserSearch({
             <BrowserResultItem
               key={result.entry.id}
               entry={result.entry}
+              compactSource={!spaces && snapshot?.profiles.length === 1}
+              disambiguateProfile={duplicateProfiles.has(
+                `${result.entry.browserId ?? "chrome"}:${compactLabel(result.entry.profile?.name ?? "")}`,
+              )}
               favicon={favicons?.get(result.entry.id)}
               showDetail={detailVisible}
               detail={
@@ -438,11 +556,19 @@ function BrowserSearch({
         </List.Section>
       )}
       <List.EmptyView
-        title={busy ? "Loading browser data…" : "No Matching Results"}
+        title={
+          busy
+            ? "Loading browser data…"
+            : browserName
+              ? `No Matches in ${browserName}`
+              : "No Matching Results"
+        }
         description={
           query.scope === "space"
-            ? "Try a Space name or a recent tab title. Space search needs ego-browser and a running ego lite."
-            : "Try Pinyin or a URL. Press ⌘K to choose Browsers and Profiles."
+            ? "Try a name, a recent title, or /s #4. Space search needs ego-browser and a running ego lite."
+            : browserName
+              ? "Press ⌘K → Filter by Browser → All Selected Browsers to search both browsers."
+              : "Try Pinyin or a URL. Press ⌘K to choose Browsers and Profiles."
         }
         icon={Icon.MagnifyingGlass}
         actions={actions()}

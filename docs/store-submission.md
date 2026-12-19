@@ -66,20 +66,20 @@ git -C .local/production/blazwitcher status --short
 
 同步目标必须是 `.local/production/blazwitcher/`，不能把 master 根目录当作 rsync 的目标。首次同步会显示开发文件被移除，这是预期的 Store 裁剪；master 中的原文件仍然保留。review 后再提交 production，记录源 SHA，并按授权范围推送。
 
-当前官方审核入口是 [PR #32429](https://github.com/raycast/extensions/pull/32429)。更新它时，把已验证的 production 文件同步到现有 PR 分支的 `extensions/blazwitcher/`，同时移除旧的 `extensions/blazwitcher-raycast/`。确认没有同时存在两个扩展目录。名称变更可能影响 CLI 选择提交分支，因此不要默认再次运行 publish 就一定更新原 PR；应先核对已有 fork 和分支，继续使用同一个 PR。
+当前官方审核入口是 [PR #32429](https://github.com/raycast/extensions/pull/32429)。更新已上架扩展时，先把已验证的 production 文件同步到目标 PR 分支，并移除旧的扩展目录。确认没有同时存在两个扩展目录。名称变更可能影响 CLI 选择提交分支，因此先核对已有 fork 和分支，再继续使用现有 PR。
 
 源仓库的 `npm run publish` 会拒绝直接发布开发目录。真正发布时只从生成的 production checkout 使用官方发布流程，并检查变更范围。CLI 复制文件时不完整遵循 `.gitignore`，不要把 `.local`、`.env`、诊断文件或开发记录带入提交。
 
-首次 Changelog 使用 `{PR_MERGE_DATE}` 占位符。后续若官方仓库已有其他贡献，先把相应修复同步回 master，再生成 production。通过审核并合并后才算发布到 Store；此前不添加尚不存在的 Store 安装链接。
+首次 Changelog 使用 `{PR_MERGE_DATE}` 占位符。后续更新先把相应修复同步回 master，再生成 production。通过审核并合并后才算完成 Store 更新。
 
 ## 账号、版权与素材
 
 发布账号 `author` 保持为 Raycast 用户名 `julian0197`。`contributors` 包含 `cjinhuo`：Git 历史中有其贡献，2026-10-26 Raycast 官方用户接口也确认该 handle 存在，返回姓名 Shanks。贡献者与发布账号是不同的人。
 
-保留 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `licenses/` 的版权声明。Store 名称为 `blazwitcher`，标题为 **Blazwitcher - Fuzzy Chrome Search**。命令、设置和状态文案使用美式英语，中文网页标题与拼音查询保持不变。
+保留 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `licenses/` 的版权声明。Store 名称为 `blazwitcher`，标题为 **Blazwitcher - Fuzzy Browser Search**。命令、设置和状态文案使用美式英语，中文网页标题与拼音查询保持不变。
 
 商店 PNG 位于 `metadata/`，每张 2000 × 1250，最多六张。生成时将现有截图改名为 `blazwitcher-1.png` 等；只改文件名，不改界面像素。2026-10-16 的三个截图仍带鼠标高亮，审核建议重拍；文件改名和尺寸检查不代表已完成重拍。
 
-GIF 留在 Store README，重复 MP4、录制记录、中文 README 和完整开发文档仍保留在 master。真实拍摄过程与历史证据见 [素材清单](media-guide.md)。
+Store README 只引用本次验证过的媒体 GIF 和 PNG。MP4、录制记录、中文 README 和完整开发文档仍保留在 master。真实拍摄过程与校验方法见 [素材清单](media-guide.md)。
 
 官方依据：[发布流程](https://developers.raycast.com/basics/publish-an-extension)、[Store 准备要求](https://developers.raycast.com/basics/prepare-an-extension-for-store)、[Manifest](https://developers.raycast.com/information/manifest)。

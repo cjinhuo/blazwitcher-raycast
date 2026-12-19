@@ -492,6 +492,9 @@ test("only confirmed Chrome profile tabs are filtered, including on retry; ego l
     "tab:4",
   ];
   assert.deepEqual(await ids(), expected);
+  const privateRows = (await search(service)).filter((row) => row.incognito);
+  assert.equal(privateRows.length, 2);
+  assert.ok(privateRows.every((row) => !row.profile && !row.tabGroup));
   await service.recheckTabs("chrome");
   assert.deepEqual(await ids(), expected);
   await service.configure({
@@ -588,4 +591,339 @@ test("progressive results share a data epoch until configuration, refresh or cac
     historyDisplayCount: 20,
   });
   assert.ok(service.snapshot().dataEpoch! > profile);
+});
+
+test("switching browser filters reuses loaded data without reusing results from another browser", async () => {
+  for (const searchStrategy of ["chrome", "full-url"] as const) {
+    let reads = 0;
+    const service = new BrowserService(() => {}, {
+      ...readers,
+      readBookmarks: async (profile) => {
+        reads++;
+        return readers.readBookmarks(profile);
+      },
+      readSpaces: async () => ({ entries: [space], warnings: [] }),
+    });
+    await service.configure({
+      ...both,
+      searchStrategy,
+      bookmarkDisplayCount: 1,
+    });
+    const version = service.snapshot().version;
+    let requestId = 0;
+    const run = (
+      browserId?: BrowserId,
+      scope: "bookmark" | "space" = "bookmark",
+    ) =>
+      service.search({
+        requestId: ++requestId,
+        query: "",
+        offset: 0,
+        scope,
+        version,
+        browserId,
+      });
+    const chrome = await run("chrome");
+    assert.equal(chrome.total, 1);
+    assert.equal(chrome.results[0].entry.browserId, "chrome");
+    const ego = await run("egolite");
+    assert.equal(ego.total, 1);
+    assert.equal(ego.results[0].entry.browserId, "egolite");
+    assert.throws(() =>
+      service.entry({
+        requestId: chrome.requestId,
+        version,
+        id: chrome.results[0].entry.id,
+      }),
+    );
+    assert.equal((await run("chrome", "space")).total, 0);
+    assert.equal((await run(undefined, "space")).total, 1);
+    assert.equal(reads, 3);
+  }
+});
+
+test("Chrome keeps a short tab-first startup window, then exposes files even if Automation is blocked", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const block = gate();
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readTabs: async () => {
+      await block.pending;
+      return readers.readTabs();
+    },
+  });
+  const pending = service.configure(defaultBrowserOptions);
+  try {
+    await settle();
+    assert.deepEqual(await search(service), []);
+    assert.equal((await search(service, "bookmark")).length, 1);
+    const before = service.snapshot().version;
+    t.mock.timers.tick(250);
+    assert.ok(service.snapshot().version > before);
+    assert.equal((await search(service))[0].source, "bookmark");
+  } finally {
+    block.release();
+    await pending;
+  }
+  assert.equal((await search(service))[0].source, "tab");
+});
+
+test("refresh and cache clears invalidate in-flight actions even before replacement results arrive", async () => {
+  const block = gate();
+  let reads = 0;
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readTabs: async () => {
+      if (++reads > 1) await block.pending;
+      return readers.readTabs();
+    },
+  });
+  await service.configure({ ...defaultBrowserOptions, scope: "tab" });
+  const getRef = async () => ({
+    id: (await search(service))[0].id,
+    version: service.snapshot().version,
+    requestId: 1,
+  });
+  const saved = await getRef();
+  service.clearPreviewCache();
+  assert.throws(() => service.entry(saved));
+  const ref = await getRef();
+  const pending = service.refresh();
+  try {
+    assert.throws(() => service.entry(ref));
+    assert.deepEqual(await search(service), []);
+  } finally {
+    block.release();
+    await pending;
+  }
+});
+
+test("a retry during profile discovery cannot expose tabs excluded by the selected profile", async () => {
+  const block = gate();
+  let tabReads = 0;
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    discoverProfiles: async () => {
+      await block.pending;
+      return readers.discoverProfiles();
+    },
+    readTabs: async () => {
+      tabReads++;
+      return { running: true, tabs: [{ ...tab, profile: profiles[1] }] };
+    },
+  });
+  const pending = service.configure({
+    ...both,
+    scope: "tab",
+    browsers: { chrome: ["Default"] },
+  });
+  const retry = service.recheckTabs("chrome");
+  await settle();
+  try {
+    assert.equal(tabReads, 0);
+  } finally {
+    block.release();
+    await Promise.all([pending, retry]);
+  }
+  assert.equal(tabReads, 1);
+  assert.deepEqual(await search(service), []);
+});
+
+test("live profiles replace their own previews while the next profile is loading", async () => {
+  const { store, cache } = cacheFixture();
+  for (const profile of profiles) {
+    cache.write("bookmark", profile, [
+      { ...bookmark(profile), title: "cached " + profile.id },
+    ]);
+  }
+  const block = gate();
+  const service = new BrowserService(
+    () => {},
+    {
+      ...readers,
+      readBookmarks: async (profile) => {
+        if (profile.id === "Profile 1") await block.pending;
+        return readers.readBookmarks(profile);
+      },
+    },
+    cache,
+  );
+  const pending = service.configure({
+    ...both,
+    scope: "bookmark",
+    browsers: { chrome: "all" },
+  });
+  try {
+    await settle();
+    assert.deepEqual(
+      (await search(service)).map((row) => row.title),
+      ["Saved Default", "cached Profile 1"],
+    );
+    assert.equal(service.snapshot().states.bookmark.cached, true);
+    service.clearPreviewCache();
+    assert.deepEqual(
+      (await search(service)).map((row) => row.title),
+      ["Saved Default"],
+    );
+    assert.equal(service.snapshot().states.bookmark.cached, false);
+  } finally {
+    block.release();
+    await pending;
+  }
+  assert.equal(store.size, 0);
+  assert.equal((await search(service)).length, 2);
+});
+
+test("refreshing every live source after a partial failure preserves files and isolates browser status", async () => {
+  let bookmarks = 0;
+  let spaces = 0;
+  const tabs = { chrome: 0, egolite: 0 };
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readTabs: async (_incognito, _profiles, browserId = "chrome") => {
+      const round = ++tabs[browserId];
+      return { running: true, tabs: [{ ...tab, title: String(round) }] };
+    },
+    readSpaces: async () =>
+      ++spaces === 1
+        ? { entries: [], warnings: ["Spaces unavailable."] }
+        : { entries: [space], warnings: [] },
+    readBookmarks: async (profile) => {
+      bookmarks++;
+      return readers.readBookmarks(profile);
+    },
+  });
+  await service.configure(both);
+  const before = service.snapshot().browserStates!;
+  assert.deepEqual(before.chrome!.tab.warnings, []);
+  assert.match(before.egolite!.tab.warnings[0], /Spaces unavailable/);
+  await service.recheckTabs(undefined, true);
+  const after = service.snapshot().browserStates!;
+  assert.deepEqual(after.egolite!.tab.warnings, []);
+  assert.deepEqual(tabs, { chrome: 2, egolite: 2 });
+  assert.equal(after.chrome!.tab.count, 1);
+  assert.equal(after.egolite!.tab.count, 2);
+  assert.equal(bookmarks, 3);
+  assert.equal((await search(service, "bookmark")).length, 3);
+});
+
+test("large history reads recover after one browser fails and retain the newest global records", async () => {
+  const calls: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readHistory: async (profile) => {
+      calls.push(profile.browserId!);
+      peak = Math.max(peak, ++active);
+      await settle();
+      active--;
+      if (profile.browserId === "chrome") throw new Error("EACCES");
+      return [
+        {
+          ...bookmark(profile),
+          id: "history:Profile 1:1",
+          source: "history",
+          visitedAt: Date.now(),
+        },
+      ];
+    },
+  });
+  await service.configure({ ...both, scope: "history", historyLimit: 20000 });
+  assert.equal(peak, 1);
+  assert.deepEqual(calls, ["chrome", "egolite", "chrome"]);
+  const { browserStates } = service.snapshot();
+  assert.equal(browserStates!.chrome!.history.warnings.length, 2);
+  assert.equal(browserStates!.egolite!.history.warnings.length, 0);
+  assert.equal((await search(service))[0].browserId, "egolite");
+});
+
+test("an obsolete large history read cannot delay or overwrite a new browser selection", async () => {
+  const blocked = gate();
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readHistory: async (profile) => {
+      if (profile.browserId === "chrome") await blocked.pending;
+      return [
+        {
+          ...bookmark(profile),
+          id: "history:Profile 1:1",
+          source: "history",
+          visitedAt: Date.now(),
+        },
+      ];
+    },
+  });
+  const options = { ...both, scope: "history" as const, historyLimit: 20000 };
+  const pending = service.configure(options);
+  await settle();
+  const fresh = service.configure({ ...options, browsers: { egolite: "all" } });
+  try {
+    await settle();
+    assert.equal(service.snapshot().states.history.loading, false);
+    assert.equal((await search(service)).length, 2);
+  } finally {
+    blocked.release();
+    await Promise.all([pending, fresh]);
+  }
+  assert.ok(
+    (await search(service)).every((row) => row.browserId === "egolite"),
+  );
+});
+
+test("startup cache discards malformed records, duplicated identities and private metadata", () => {
+  const { store, cache } = cacheFixture();
+  const profile = profiles[0];
+  cache.write("bookmark", profile, [bookmark(profile)]);
+  const [[key, raw]] = store;
+  const valid = JSON.parse(raw);
+  const [row] = valid.entries;
+  for (const invalid of [
+    { ...valid, savedAt: String(valid.savedAt) },
+    { ...valid, entries: [row, row] },
+    { ...valid, entries: [{ ...row, browserId: "egolite" }] },
+    { ...valid, entries: [{ ...row, incognito: true }] },
+    { ...valid, entries: [{ ...row, spaceId: 0 }] },
+    { ...valid, entries: [{ ...row, title: "x".repeat(48 * 1024) }] },
+  ]) {
+    store.set(key, JSON.stringify(invalid));
+    assert.equal(cache.read("bookmark", profile, 100), undefined);
+    assert.equal(store.has(key), false);
+  }
+});
+
+test("merging equal timestamps preserves browser, profile and native order regardless of completion order", async () => {
+  for (const slower of ["chrome", "egolite"]) {
+    const service = new BrowserService(() => {}, {
+      ...readers,
+      readHistory: async (profile) => {
+        if (profile.browserId === slower) await settle();
+        return [10, 20, 10].map((visitedAt, i) => ({
+          ...bookmark(profile),
+          id: `history:${profile.id}:${i}`,
+          source: "history" as const,
+          url: `https://example.org/record/${i}`,
+          visitedAt,
+        }));
+      },
+    });
+    await service.configure({
+      ...both,
+      browsers: { chrome: "all", egolite: "all" },
+      scope: "history",
+      historyLimit: 7,
+    });
+    assert.deepEqual(
+      (await search(service)).map((row) => row.id),
+      [
+        "history:Default:1",
+        "history:Profile 1:1",
+        "egolite:history:Default:1",
+        "egolite:history:Profile 1:1",
+        "history:Default:0",
+        "history:Default:2",
+        "history:Profile 1:0",
+      ],
+    );
+  }
 });

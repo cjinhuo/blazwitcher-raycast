@@ -32,10 +32,12 @@ export class StartupPreviewCache {
           this.store.remove(`${profile.id}:${source}`);
         return;
       }
+      if (Buffer.byteLength(raw) > maxBytes) throw new Error("INVALID_PREVIEW");
       const value = JSON.parse(raw);
       const age = this.now() - value.savedAt;
       if (
         value.version !== 3 ||
+        !Number.isFinite(value.savedAt) ||
         !Number.isFinite(age) ||
         age < 0 ||
         age > 5 * 60_000 ||
@@ -46,8 +48,11 @@ export class StartupPreviewCache {
       const entries = value.entries.map((row: unknown) =>
         restoreEntry(row, source, profile),
       );
-      if (entries.some((row: BrowserEntry | undefined) => !row))
-        throw new Error("INVALID_PREVIEW");
+      const ids = new Set<string>();
+      for (const row of entries) {
+        if (!row || ids.has(row.id)) throw new Error("INVALID_PREVIEW");
+        ids.add(row.id);
+      }
       return entries.slice(0, Math.min(100, limit));
     } catch {
       this.remove(source, profile);
@@ -99,7 +104,7 @@ export class StartupPreviewCache {
         );
       else this.remove(source, profile);
     } catch {
-      /* 缓存失败不影响实时数据。 */
+      this.remove(source, profile);
     }
   }
 
@@ -129,6 +134,12 @@ function restoreEntry(
   if (!value || typeof value !== "object") return;
   const row = value as Partial<BrowserEntry>;
   if (
+    row.incognito ||
+    row.tabId !== undefined ||
+    row.spaceId !== undefined ||
+    row.profile !== undefined ||
+    row.browserId !== undefined ||
+    row.source !== undefined ||
     typeof row.id !== "string" ||
     !row.id.startsWith(
       browserEntryId(profile.browserId ?? "chrome", `${source}:${profile.id}:`),

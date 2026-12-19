@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DataSnapshot, SearchPage } from "../src/browser/service-types";
-import type { BrowserEntry, Scope } from "../src/types";
+import type { BrowserEntry, BrowserId, Scope, SearchScope } from "../src/types";
 import { effectiveShortcuts } from "../src/shortcuts";
 import { previewImages, previewMatches } from "./fixtures/preview-images";
 
@@ -52,7 +52,12 @@ export const LocalStorage = {
 let storedSelection: string | undefined;
 export const environment = { canAccess: () => true };
 export const Toast = { Style: { Success: "success", Failure: "failure" } };
-export const Clipboard = { copy: async () => {} };
+let copied: { text: string; options?: { concealed?: boolean } } | undefined;
+export const Clipboard = {
+  copy: async (text: string, options?: { concealed?: boolean }) => {
+    copied = { text, options };
+  },
+};
 export const closeMainWindow = async () => {};
 export const openExtensionPreferences = async () => {};
 const recheckToast = {
@@ -93,26 +98,40 @@ export const usePagePreview = (entry: BrowserEntry | undefined) => {
   previewEntry = entry;
   return { isLoading: false, refresh: () => {}, markdown: entry?.title };
 };
-export const useBrowserSearch = () => ({
-  page,
-  snapshot,
-  searching: false,
-  service: {
-    recheckTabs: () => refresh(),
-    refresh: () => refresh(),
-    snapshot: () => snapshot,
-    entry: ({ id }: { id: string }) => {
-      const entry = page?.results.find(
-        (result) => result.entry.id === id,
-      )?.entry;
-      assert.ok(entry);
-      return entry;
+let lastRequest: { text: string; scope: SearchScope; browserId?: BrowserId };
+let lastRecheck: unknown[] | undefined;
+export function useBrowserSearch(
+  _options: unknown,
+  text: string,
+  scope: SearchScope,
+  browserId?: BrowserId,
+) {
+  lastRequest = { text, scope, browserId };
+  return {
+    page,
+    snapshot,
+    searching: false,
+    service: {
+      recheckTabs: (...args: unknown[]) => {
+        lastRecheck = args;
+        return refresh();
+      },
+      refresh: () => refresh(),
+      snapshot: () => snapshot,
+      entry: ({ id }: { id: string }) => {
+        const entry = page?.results.find(
+          (result) => result.entry.id === id,
+        )?.entry;
+        assert.ok(entry);
+        return entry;
+      },
     },
-  },
-  cancel: () => {},
-  loadMore: () => {},
-  selectProfile: () => {},
-});
+    cancel: () => {},
+    resetSelection: () => {},
+    loadMore: () => {},
+    selectProfile: () => {},
+  };
+}
 
 let SearchBrowser: typeof import("../src/components/search-browser").default;
 before(async () => {
@@ -171,6 +190,10 @@ async function mount(t: TestContext) {
   t.after(async () => act(async () => renderer.unmount()));
   return {
     list: () => renderer.root.findByType(List),
+    action: (title: string) =>
+      renderer.root
+        .findAllByType(Action)
+        .find((action) => action.props.title === title),
     update: async () =>
       act(async () => renderer.update(createElement(SearchBrowser))),
     renderer,
@@ -310,6 +333,8 @@ test("仅启用 ego lite 时不捕获 Chrome，Space 0 没有页面操作，选�
     browserId: "egolite",
     spaceId: 0,
     spaceName: "Work",
+    spacePinned: true,
+    spaceOwnership: "agentDelegatedToUser",
     title: "Work",
     url: "",
     spaceRecentTitles: ["Example"],
@@ -317,12 +342,20 @@ test("仅启用 ego lite 时不捕获 Chrome，Space 0 没有页面操作，选�
   await ui.update();
   const item = ui.renderer.root.findByType(List.Item);
   assert.match(item.props.accessories.at(-1).text, /Space #0/);
+  assert.equal(item.props.accessories[0].icon, Icon.Pin);
   assert.equal(item.props.subtitle.value, "Example");
   const actions = ui.renderer.root
     .findAllByType(Action)
     .map((action) => action.props.title);
   assert.match(actions[0], /Show ego lite/);
   assert.ok(actions.includes("Copy Space Name"));
+  assert.equal(ui.renderer.root.findAllByType(ActionPanel.Submenu).length, 0);
+  await act(async () => ui.action("Expand Preview")!.props.onAction());
+  const detail = ui.renderer.root.findByType(List.Item.Detail).props.markdown;
+  assert.match(detail, /Space #0 · Agent delegated control to you · Pinned/);
+  assert.match(detail, /Recent Titles/);
+  await act(async () => ui.action("Copy Space Name")!.props.onAction());
+  assert.equal(copied?.text, "Work");
   assert.ok(
     !actions.some((title) =>
       [
@@ -350,4 +383,216 @@ test("仅启用 ego lite 时不捕获 Chrome，Space 0 没有页面操作，选�
     unchanged.props.target.props.onSave(structuredClone(next)),
   );
   assert.equal(unchanged.props.target.props.selection, original);
+});
+
+test("双浏览器临时过滤保留查询，Space 来源自动解除冲突，刷新不修改捕获目标或设置", async (t) => {
+  const saved = JSON.stringify({ chrome: "all", egolite: "all" });
+  storedSelection = saved;
+  captures.length = 0;
+  t.after(() => {
+    storedSelection = undefined;
+  });
+  const ui = await mount(t);
+  const chrome = {
+    tab: { count: 1, loading: false, warnings: [] },
+    history: { count: 1, loading: false, warnings: [] },
+    bookmark: { count: 1, loading: false, warnings: [] },
+  };
+  const egolite = {
+    ...chrome,
+    tab: { count: 0, loading: false, warnings: ["ego lite: unavailable"] },
+  };
+  snapshot = {
+    version: 1,
+    profileId: "",
+    profiles: [],
+    states: egolite,
+    tabWarnings: { egolite: egolite.tab.warnings },
+    browserStates: { chrome, egolite },
+  };
+  refresh = async () => {};
+  await ui.update();
+  assert.deepEqual(captures, ["chrome", "egolite"]);
+  const filterMenu = () =>
+    ui.renderer.root
+      .findAllByType(ActionPanel.Submenu)
+      .find((item) => item.props.title === "Filter by Browser");
+  assert.deepEqual(
+    filterMenu()!
+      .findAllByType(Action)
+      .map((a) => a.props.title),
+    ["All Selected Browsers", "Google Chrome", "ego lite"],
+  );
+  const choose = async (name: string) =>
+    act(async () => ui.action(name)!.props.onAction());
+  await act(async () => ui.list().props.onSearchTextChange("/h 搜索"));
+  await choose("Google Chrome");
+  assert.deepEqual(lastRequest, {
+    text: "搜索",
+    scope: "history",
+    browserId: "chrome",
+  });
+  assert.equal(ui.action("Recheck ego lite Tab Access"), undefined);
+  assert.match(ui.list().props.searchBarPlaceholder, /Google Chrome/);
+  await choose("Search ego lite Spaces");
+  assert.deepEqual(lastRequest, {
+    text: "搜索",
+    scope: "space",
+    browserId: undefined,
+  });
+  await choose("Google Chrome");
+  assert.deepEqual(lastRequest, {
+    text: "搜索",
+    scope: "all",
+    browserId: "chrome",
+  });
+  await act(async () => ui.list().props.onSearchTextChange("/s #4"));
+  assert.deepEqual(lastRequest, {
+    text: "#4",
+    scope: "space",
+    browserId: undefined,
+  });
+  await choose("ego lite");
+  assert.deepEqual(lastRequest, {
+    text: "#4",
+    scope: "space",
+    browserId: "egolite",
+  });
+  assert.ok(ui.action("Recheck ego lite Tab Access"));
+  await choose("Refresh Tabs and Spaces");
+  assert.deepEqual(lastRecheck, [undefined, true]);
+  assert.equal(recheckToast.title, "Some Sources Could Not Refresh");
+  assert.deepEqual(captures, ["chrome", "egolite"]);
+  assert.equal(storedSelection, saved);
+  const settings = ui.renderer.root
+    .findAllByType(Action.Push)
+    .find((a) => a.props.title === "Browsers and Profiles")!;
+  await act(async () => settings.props.target.props.onSave({ chrome: "all" }));
+  assert.equal(ui.list().props.searchText, "#4");
+  assert.deepEqual(lastRequest, {
+    text: "#4",
+    scope: "all",
+    browserId: undefined,
+  });
+  assert.equal(filterMenu(), undefined);
+  assert.equal(ui.action("Search ego lite Spaces"), undefined);
+  for (const unavailable of ["space", ""]) {
+    await act(async () =>
+      ui.list().props.searchBarAccessory.props.onChange(unavailable),
+    );
+    assert.equal(ui.list().props.searchBarAccessory.props.value, "all");
+  }
+});
+
+test("同名 Profile 的结果可区分，隐身 URL 复制采用隐藏标记", async (t) => {
+  const ui = await mount(t);
+  const profiles = ["Default", "Profile 1"].map((id) => ({
+    id,
+    name: "Work",
+    browserId: "chrome" as const,
+  }));
+  snapshot = {
+    version: 1,
+    profileId: "Default",
+    profiles,
+    states: {
+      tab: { count: 1, loading: false, warnings: [] },
+      history: { count: 0, loading: false, warnings: [] },
+      bookmark: { count: 2, loading: false, warnings: [] },
+    },
+  };
+  page = results(["normal", "other", "incognito"]);
+  profiles.forEach((profile, index) => {
+    page!.results[index].entry.profile = { ...profile, path: "/fixture" };
+  });
+  page.results[2].entry.incognito = true;
+  await ui.update();
+  const rows = ui.renderer.root.findAllByType(List.Item);
+  assert.match(rows[0].props.accessories.at(-1).text, /Work \(Default\)/);
+  assert.match(rows[1].props.accessories.at(-1).text, /Work \(Profile 1\)/);
+  await act(async () =>
+    rows[2]
+      .findAllByType(Action)
+      .find((a) => a.props.title === "Copy URL")!
+      .props.onAction(),
+  );
+  assert.equal(copied?.text, page.results[2].entry.url);
+  assert.equal(copied?.options?.concealed, true);
+});
+
+test("活动页和长名称保留精简标记及完整提示，截短后同名仍可区分", async (t) => {
+  const ui = await mount(t);
+  const profiles = ["Default", "Profile 1"].map((id, i) => ({
+    id,
+    name: `Research lab ${i} browser`,
+    browserId: "chrome" as const,
+  }));
+  snapshot = {
+    version: 1,
+    profiles,
+    profileId: "Default",
+    states: {
+      tab: { count: 2, loading: false, warnings: [] },
+      history: { count: 0, loading: false, warnings: [] },
+      bookmark: { count: 0, loading: false, warnings: [] },
+    },
+  };
+  page = results(["first", "second"]);
+  profiles.forEach((profile, index) => {
+    page!.results[index].entry.profile = { ...profile, path: "/fixture" };
+    page!.results[index].entry.active = true;
+  });
+  await ui.update();
+  const rows = ui.renderer.root.findAllByType(List.Item);
+  const accessories = rows[0].props.accessories;
+  assert.deepEqual(accessories[0], {
+    icon: { source: Icon.CircleFilled, tintColor: Color.Green },
+    tooltip: "Active tab in its window",
+  });
+  assert.match(accessories[1].text, /Research…ser \(Default\)/);
+  assert.match(accessories[1].tooltip, /Research lab 0 browser/);
+  assert.match(rows[1].props.accessories[1].text, /Research…ser \(Profile 1\)/);
+});
+
+test("保存 Profile 保留原生 List 和查询，重置临时筛选后来源标签继续跟随搜索", async (t) => {
+  storedSelection = JSON.stringify({ chrome: "all", egolite: "recent" });
+  t.after(() => {
+    storedSelection = undefined;
+  });
+  const ui = await mount(t);
+  const list = ui.list();
+  const label = () => ui.list().props.searchBarAccessory.props.value;
+  const type = (text: string) =>
+    act(async () => ui.list().props.onSearchTextChange(text));
+  await type("/t launch");
+  await act(async () => ui.action("Google Chrome")!.props.onAction());
+  await act(async () => ui.action("Expand Preview")!.props.onAction());
+  assert.equal(lastRequest.browserId, "chrome");
+  const save = (chrome: string | string[]) => {
+    const settings = ui.renderer.root
+      .findAllByType(Action.Push)
+      .find((a) => a.props.title === "Browsers and Profiles")!;
+    return act(async () =>
+      settings.props.target.props.onSave({ chrome, egolite: "recent" }),
+    );
+  };
+  await save("all");
+  assert.equal(lastRequest.browserId, "chrome");
+  assert.equal(ui.list().props.isShowingDetail, true);
+  await save(["Default", "Profile 1"]);
+  assert.equal(ui.list(), list);
+  assert.equal(ui.list().props.searchText, "/t launch");
+  assert.equal(ui.list().props.isShowingDetail, false);
+  assert.equal(lastRequest.browserId, undefined);
+  assert.equal(label(), "tab");
+  await act(async () =>
+    ui.list().props.searchBarAccessory.props.onChange("tab"),
+  );
+  assert.equal(ui.list().props.searchText, "/t launch");
+  await type("/h launch");
+  assert.equal(label(), "history");
+  await act(async () => ui.action("Search Bookmarks")!.props.onAction());
+  assert.equal(label(), "bookmark");
+  assert.equal(ui.list().props.searchText, "launch");
+  assert.equal(ui.list(), list);
 });

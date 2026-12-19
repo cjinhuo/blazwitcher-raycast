@@ -10,7 +10,10 @@ import {
 import { discoverProfiles, isProfileId } from "./profiles";
 import { enrichSessionTabs } from "./tab-groups";
 import { browserDefinition } from "./registry";
-import { diagnoseChromeAutomationError } from "./chrome-automation";
+import {
+  browserErrorMessage,
+  diagnoseChromeAutomationError,
+} from "./chrome-automation";
 
 const executeFile = promisify(execFile);
 
@@ -158,7 +161,7 @@ export function describeError(
 }
 
 function describeChromeError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = browserErrorMessage(error);
   if (message.includes("CHROME_RESTART_REQUIRED"))
     return "Chrome's app files changed while it was running. Restart Chrome, then choose Recheck Tab Access.";
   if (message.includes("-1743"))

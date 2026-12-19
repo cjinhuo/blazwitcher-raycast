@@ -5,6 +5,7 @@ import {
 } from "text-search-engine";
 import type {
   BrowserEntry,
+  BrowserId,
   Range,
   SearchScope,
   SearchResult,
@@ -12,7 +13,8 @@ import type {
 } from "../types";
 import { normalizeRanges } from "./highlight";
 import { letterMask } from "./letter-mask";
-import { inSearchScope, replaceRows, spaceKeywords } from "./rows";
+import { SearchRows, spaceKeywords } from "./rows";
+import { RankedResults } from "./ranked-results";
 import { deduplicateResults } from "./deduplicate";
 import { normalizeSearchParameters, type SearchParameters } from "./config";
 
@@ -44,7 +46,7 @@ function indexEntry(entry: BrowserEntry): IndexedEntry {
 }
 
 export class FullUrlSearchIndex {
-  private rows: IndexedEntry[];
+  private rows: SearchRows<IndexedEntry>;
   private searchers = new Map<
     IndexedEntry,
     Partial<Record<FieldScope, EntrySearcher>>
@@ -56,11 +58,11 @@ export class FullUrlSearchIndex {
     private configured?: Partial<SearchParameters>,
   ) {
     this.options = normalizeSearchParameters(configured);
-    this.rows = entries.map(indexEntry);
+    this.rows = new SearchRows(entries, indexEntry);
   }
 
   replaceSource(source: Source, entries: BrowserEntry[]) {
-    this.rows = replaceRows(this.rows, source, entries, indexEntry, (row) => {
+    this.rows.replace(source, entries, (row) => {
       const cached = this.searchers.get(row);
       if (cached?.title) this.cachedTextLength -= row.title.length;
       if (cached?.all)
@@ -166,8 +168,10 @@ export class FullUrlSearchIndex {
     query: string,
     scope: SearchScope,
     cancelled: () => boolean = () => false,
+    browserId?: BrowserId,
   ): Promise<SearchResult[]> {
-    const normalized = query.trim().toLocaleLowerCase();
+    const { text, groups } = this.rows.select(scope, query);
+    const normalized = text.toLocaleLowerCase();
     const fallbackQuery = normalized
       .split(/\s+/)
       .sort((a, b) => b.length - a.length)
@@ -178,61 +182,78 @@ export class FullUrlSearchIndex {
       const code = char.charCodeAt(0);
       if (code >= 97 && code <= 122) requiredLetters |= 1 << (code - 97);
     }
-    const results: SearchResult[] = [];
-    for (let i = 0; i < this.rows.length; i++) {
-      if (i % 250 === 0) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        if (cancelled()) return [];
-      }
-      const row = this.rows[i];
-      if (!inSearchScope(row.entry, scope)) continue;
-      if ((row.letterMask & requiredLetters) !== requiredLetters) continue;
-      if (!normalized) {
+    // 旧 API 可不传展示上限，且无来源身份的历史数据需要先排序再按标题去重。
+    const results =
+      this.configured?.historyDisplayCount !== undefined &&
+      this.configured.bookmarkDisplayCount !== undefined &&
+      (scope !== "all" || !this.rows.hasLegacyEntries)
+        ? new RankedResults(this.options, "full-url", scope === "all")
+        : ([] as SearchResult[]);
+    let processed = 0;
+    for (const group of groups) {
+      for (const row of group) {
+        if (processed++ % 250 === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (cancelled()) return [];
+        }
+        if (
+          browserId &&
+          (row.entry.browserId ?? row.entry.profile?.browserId ?? "chrome") !==
+            browserId
+        )
+          continue;
+        if ((row.letterMask & requiredLetters) !== requiredLetters) continue;
+        if (!normalized) {
+          results.push({
+            entry: row.entry,
+            titleRanges: [],
+            urlRanges: [],
+            score: row.entry.active ? 1 : 0,
+          });
+          continue;
+        }
+        // 完整标题命中优先，网址的字面命中不能遮掉标题的拼音相关度。
+        const lowerTitle = row.title.toLocaleLowerCase();
+        const hit =
+          ((row.titleMask & requiredLetters) === requiredLetters
+            ? this.match(row, "title", normalized, fallbackQuery, lowerTitle)
+            : undefined) ??
+          this.match(row, "all", normalized, fallbackQuery, lowerTitle);
+        if (!hit) continue;
+        const ranges = normalizeRanges(
+          hit.hitRanges,
+          row.title.length + 1 + row.url.length,
+        );
+        const titleRanges = normalizeRanges(
+          hit.fieldHitRanges.title,
+          row.title.length,
+        );
+        const urlRanges = normalizeRanges(
+          hit.fieldHitRanges.url,
+          row.url.length,
+        );
+        const matched = ranges.reduce((sum, [a, b]) => sum + b - a + 1, 0);
+        const span = ranges.at(-1)![1] - ranges[0][0] + 1;
+        const titleOnly = titleRanges.length > 0 && urlRanges.length === 0;
+        const score =
+          (lowerTitle === normalized
+            ? 1000
+            : lowerTitle.startsWith(normalized)
+              ? 500
+              : 0) +
+          (titleOnly ? 200 : titleRanges.length ? 100 : 0) +
+          (50 * matched) / span -
+          ranges.length;
         results.push({
           entry: row.entry,
-          titleRanges: [],
-          urlRanges: [],
-          score: row.entry.active ? 1 : 0,
+          titleRanges,
+          urlRanges:
+            row.entry.spaceId !== undefined && !row.entry.url ? [] : urlRanges,
+          score,
         });
-        continue;
       }
-      // 完整标题命中优先，网址的字面命中不能遮掉标题的拼音相关度。
-      const lowerTitle = row.title.toLocaleLowerCase();
-      const hit =
-        ((row.titleMask & requiredLetters) === requiredLetters
-          ? this.match(row, "title", normalized, fallbackQuery, lowerTitle)
-          : undefined) ??
-        this.match(row, "all", normalized, fallbackQuery, lowerTitle);
-      if (!hit) continue;
-      const ranges = normalizeRanges(
-        hit.hitRanges,
-        row.title.length + 1 + row.url.length,
-      );
-      const titleRanges = normalizeRanges(
-        hit.fieldHitRanges.title,
-        row.title.length,
-      );
-      const urlRanges = normalizeRanges(hit.fieldHitRanges.url, row.url.length);
-      const matched = ranges.reduce((sum, [a, b]) => sum + b - a + 1, 0);
-      const span = ranges.at(-1)![1] - ranges[0][0] + 1;
-      const titleOnly = titleRanges.length > 0 && urlRanges.length === 0;
-      const score =
-        (lowerTitle === normalized
-          ? 1000
-          : lowerTitle.startsWith(normalized)
-            ? 500
-            : 0) +
-        (titleOnly ? 200 : titleRanges.length ? 100 : 0) +
-        (50 * matched) / span -
-        ranges.length;
-      results.push({
-        entry: row.entry,
-        titleRanges,
-        urlRanges:
-          row.entry.spaceId !== undefined && !row.entry.url ? [] : urlRanges,
-        score,
-      });
     }
+    if (results instanceof RankedResults) return results.finish();
     const priority = { tab: 0, bookmark: 1, history: 2 };
     const ordered = results.sort(
       (a, b) =>

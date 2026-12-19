@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { defaultBrowserOptions } from "../src/browser/service-types";
-import type { Scope } from "../src/types";
+import type { BrowserId, Scope } from "../src/types";
 import {
   currentService,
   pendingSearches,
@@ -45,10 +45,17 @@ before(async () => {
 interface Props {
   query: string;
   scope: Scope;
+  browserId?: BrowserId;
+  options?: typeof defaultBrowserOptions;
 }
 
-function Harness({ query, scope }: Props) {
-  state = useBrowserSearch(defaultBrowserOptions, query, scope);
+function Harness({
+  query,
+  scope,
+  browserId,
+  options = defaultBrowserOptions,
+}: Props) {
+  state = useBrowserSearch(options, query, scope, browserId);
   return null;
 }
 
@@ -68,9 +75,13 @@ async function mount(t: TestContext) {
   await act(async () => resolveSearch(first, "first", 80));
   assert.equal(state.page?.results[0].entry.id, "first");
   return {
-    update: async (query: string, scope: Scope = "all") => {
+    update: async (
+      query: string,
+      scope: Scope = "all",
+      browserId?: BrowserId,
+    ) => {
       await act(async () => {
-        renderer.update(createElement(Harness, { query, scope }));
+        renderer.update(createElement(Harness, { query, scope, browserId }));
       });
     },
     advance: async (ms: number) => {
@@ -182,6 +193,42 @@ test("等待新查询时不能对保留的旧列表继续分页", async (t) => {
   assert.equal(pendingSearches.length, count);
 });
 
+test("临时浏览器筛选不重读来源，切换时立即隐藏旧浏览器并屏蔽迟到的分页响应", async (t) => {
+  const ui = await mount(t);
+  const configure = t.mock.method(state.service, "configure");
+  const more = state.loadMore();
+  const previous = pendingSearches.at(-1)!;
+  assert.equal(previous.request.offset, 1);
+  await ui.update("demo", "all", "egolite");
+  assert.equal(state.page, undefined);
+  const egolite = pendingSearches.at(-1)!;
+  assert.equal(egolite.request.browserId, "egolite");
+  assert.equal(egolite.request.offset, 0);
+  await act(async () => resolveSearch(egolite, "ego-first", 2));
+  await act(async () => {
+    resolveSearch(previous, "late");
+    await more;
+  });
+  const page = () => state.page?.results.map(({ entry }) => entry.id);
+  assert.deepEqual(page(), ["ego-first"]);
+  const next = state.loadMore();
+  const second = pendingSearches.at(-1)!;
+  assert.equal(second.request.browserId, "egolite");
+  assert.equal(second.request.offset, 1);
+  await act(async () => {
+    resolveSearch(second, "ego-second", 2);
+    await next;
+  });
+  assert.deepEqual(page(), ["ego-first", "ego-second"]);
+  const count = pendingSearches.length;
+  await state.loadMore();
+  assert.equal(pendingSearches.length, count);
+  await ui.update("demo", "all", "chrome");
+  assert.equal(state.page, undefined);
+  assert.equal(pendingSearches.at(-1)!.request.browserId, "chrome");
+  assert.equal(configure.mock.callCount(), 0);
+});
+
 test("异步来源更新不重复等待输入防抖", async (t) => {
   const ui = await mount(t);
   await ui.update("project");
@@ -211,4 +258,48 @@ test("同一次加载后到的来源保留可见列表，切换配置时清除",
   assert.equal(state.page?.results[0].entry.id, "more");
   await act(async () => currentService.refreshSnapshot());
   assert.equal(state.page, undefined);
+});
+
+test("保存新的浏览器选择立即清空旧页并拒绝已有的分页响应", async (t) => {
+  await mount(t);
+  const previous = state.page!;
+  const cancel = t.mock.method(state.service, "cancel");
+  const pending = state.loadMore();
+  const more = pendingSearches.at(-1)!;
+  await act(async () => state.resetSelection());
+  assert.equal(state.page, undefined);
+  assert.equal(state.snapshot, undefined);
+  assert.ok(
+    cancel.mock.calls.some((call) => call.arguments[0] > previous.requestId),
+  );
+  await act(async () => {
+    resolveSearch(more, "stale");
+    await pending;
+  });
+  assert.equal(state.page, undefined);
+  await act(async () => currentService.refreshSnapshot());
+  await act(async () => resolveSearch(pendingSearches.at(-1)!, "fresh"));
+  const latest = () => state.page?.results.map((r) => r.entry.id);
+  assert.deepEqual(latest(), ["fresh"]);
+});
+
+test("等价的配置更新不清除当前动作，仅在卸载时暂停服务", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const props = { query: "demo", scope: "all" as const };
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(createElement(Harness, props));
+  });
+  const pause = t.mock.method(state.service, "pause");
+  await act(async () => {
+    renderer.update(
+      createElement(Harness, {
+        ...props,
+        options: { ...defaultBrowserOptions },
+      }),
+    );
+  });
+  assert.equal(pause.mock.callCount(), 0);
+  await act(async () => renderer.unmount());
+  assert.equal(pause.mock.callCount(), 1);
 });

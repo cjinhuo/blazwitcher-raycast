@@ -135,3 +135,126 @@ test("同网址同标签 ID 的 ego lite 结果不会触发缺少浏览器归属
   assert.match(warning, /ego lite/);
   assert.doesNotMatch(warning, /Chrome|private-title/);
 });
+
+test("JXA resolves a newly inserted window by ID and uses its live tab collection", () => {
+  const inserted = { id: () => 13 };
+  const live = {
+    tabs: {
+      push: (tab: unknown) => assert.equal(tab, created),
+      id: () => [71, 72],
+    },
+    activeTab: { id: () => 72 },
+    activeTabIndex: 1,
+    minimized: true,
+    index: 2,
+  };
+  const created = { id: () => 72 };
+  let activated = 0;
+  const context = vm.createContext({
+    argv: [
+      JSON.stringify({ mode: "newTab", target: null, url: ego.url }),
+      "com.citrolabs.ego.lite",
+    ],
+    Application: () => ({
+      running: () => true,
+      Window: () => inserted,
+      windows: {
+        push: (w: unknown) => assert.equal(w, inserted),
+        byId: (id: number) => {
+          assert.equal(id, 13);
+          return live;
+        },
+      },
+      Tab: ({ url }: { url: string }) => {
+        assert.equal(url, ego.url);
+        return created;
+      },
+      activate: () => activated++,
+    }),
+  });
+  vm.runInContext(OPEN_URL_SCRIPT, context);
+  vm.runInContext("run(argv)", context);
+  assert.equal(live.activeTabIndex, 2);
+  assert.equal(live.index, 1);
+  assert.equal(live.minimized, false);
+  assert.equal(activated, 1);
+});
+
+test("closed or moved captured targets never navigate a different window or tab", () => {
+  const window = { id: () => 3, tabs: () => [{ id: () => 8 }] };
+  const context = vm.createContext({
+    Application: () => ({
+      running: () => true,
+      windows: Object.assign(() => [window], { byId: () => window }),
+    }),
+  });
+  vm.runInContext(OPEN_URL_SCRIPT, context);
+  for (const [windowId, error] of [
+    ["1", "TARGET_WINDOW_NOT_FOUND"],
+    ["3", "TARGET_TAB_NOT_FOUND"],
+  ]) {
+    context.argv = [
+      JSON.stringify({
+        mode: "here",
+        target: { windowId, tabId: "9" },
+        url: ego.url,
+      }),
+    ];
+    assert.throws(
+      () => vm.runInContext("run(argv)", context),
+      new RegExp(error),
+    );
+  }
+});
+
+test("diagnostics use stderr instead of error literals inside the echoed JXA command", () => {
+  const failure = Object.assign(
+    new Error(`Command failed: ${OPEN_URL_SCRIPT} private-url -1743`),
+    { stderr: "execution error: Error: TARGET_TAB_NOT_FOUND (-2700)" },
+  );
+  assert.match(describeError(failure), /tab captured.*closed or moved/);
+  assert.match(
+    describeError(Object.assign(failure, { killed: true }), "egolite"),
+    /ego lite operation timed out/,
+  );
+});
+
+test("bulk window IDs pin reads to the same windows and retry a reordered snapshot", () => {
+  const visited: number[] = [];
+  let checks = 0;
+  const windows = Object.assign(
+    () => {
+      throw new Error("Unexpected per-window enumeration");
+    },
+    {
+      id: () => (++checks === 1 ? ["1", "2"] : ["2", "1"]),
+      byId: (windowId: number) => {
+        visited.push(windowId);
+        return {
+          mode: () => (windowId === 2 ? "incognito" : "normal"),
+          activeTabIndex: () => 1,
+          tabs: {
+            id: () => [String(windowId * 10)],
+            title: () => {
+              assert.equal(windowId, 1);
+              return ["Sample"];
+            },
+            url: () => ["https://example.org/"],
+          },
+        };
+      },
+    },
+  );
+  const context = vm.createContext({
+    Application: () => ({ running: () => true, windows }),
+  });
+  vm.runInContext(LIST_TABS_SCRIPT, context);
+  const { tabs } = JSON.parse(
+    vm.runInContext('run(["false", "com.google.Chrome"])', context),
+  );
+  assert.deepEqual(visited, [1, 2, 2, 1]);
+  assert.deepEqual(
+    tabs.map((tab: BrowserEntry) => [tab.tabId, tab.windowId]),
+    [["10", "1"]],
+  );
+});

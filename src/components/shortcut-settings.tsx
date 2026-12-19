@@ -20,11 +20,15 @@ import {
 
 export function ShortcutSettings({
   detailAvailable = environment.canAccess(BrowserExtension),
+  spacesAvailable = false,
+  browserFilterAvailable = false,
   overrides,
   error,
   onSave,
 }: {
   detailAvailable?: boolean;
+  spacesAvailable?: boolean;
+  browserFilterAvailable?: boolean;
   overrides: ShortcutOverrides;
   error?: string;
   onSave: (value: ShortcutOverrides) => Promise<void>;
@@ -38,6 +42,10 @@ export function ShortcutSettings({
     ),
   );
   const [errors, setErrors] = useState<string[]>([]);
+  const hidden = new Set<ActionId>();
+  if (!detailAvailable) hidden.add("toggleDetail");
+  if (!spacesAvailable) hidden.add("source.space");
+  if (!browserFilterAvailable) hidden.add("filterBrowser");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const { pop } = useNavigation();
@@ -77,17 +85,17 @@ export function ShortcutSettings({
       return;
     }
     // Keep hidden preferences unless a visible action needs the same key.
-    if (
-      !detailAvailable &&
-      Object.entries(requested).some(
-        ([id, value]) =>
-          id !== "toggleDetail" &&
-          value !== null &&
-          value === requested.toggleDetail,
-      )
-    ) {
-      requested.toggleDetail = null;
-      next.toggleDetail = null;
+    for (const action of actionDefinitions) {
+      if (!hidden.has(action.id) || !requested[action.id]) continue;
+      if (
+        actionDefinitions.some(
+          ({ id }) => !hidden.has(id) && requested[id] === requested[action.id],
+        )
+      ) {
+        requested[action.id] = null;
+        if (action.defaultShortcut === null) delete next[action.id];
+        else next[action.id] = null;
+      }
     }
     const validation = validateShortcuts(requested);
     if (validation.length) {
@@ -142,9 +150,7 @@ export function ShortcutSettings({
           />
           {actionDefinitions
             .filter(
-              (action) =>
-                action.group === group &&
-                (action.id !== "toggleDetail" || detailAvailable),
+              (action) => action.group === group && !hidden.has(action.id),
             )
             .map((action) => (
               <Form.TextField

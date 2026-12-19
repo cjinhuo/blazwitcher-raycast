@@ -61,6 +61,10 @@ async function mount(
   t: TestContext,
   detailAvailable: boolean,
   overrides: ShortcutOverrides = {},
+  availability: {
+    spacesAvailable?: boolean;
+    browserFilterAvailable?: boolean;
+  } = {},
 ) {
   environment.canAccess = () => detailAvailable;
   const saved: ShortcutOverrides[] = [];
@@ -68,6 +72,7 @@ async function mount(
   await act(async () => {
     renderer = create(
       createElement(ShortcutSettings, {
+        ...availability,
         overrides,
         onSave: async (next) => {
           const loaded = loadShortcutConfig(serializeShortcuts(next));
@@ -172,4 +177,32 @@ test("unavailable preview does not weaken conflicts between visible actions", as
     ui.errors().join("\n"),
     /Copy URL and Search Open Tabs use the same shortcut/,
   );
+});
+
+test("Space 和浏览器筛选快捷键只在功能可用时显示，保留可用的旧绑定", async (t) => {
+  const multi = await mount(
+    t,
+    true,
+    {},
+    { spacesAvailable: true, browserFilterAvailable: true },
+  );
+  await multi.change("filterBrowser", "cmd+opt+f");
+  await multi.change("source.space", "cmd+opt+s");
+  await multi.submit();
+  assert.deepEqual(multi.saved, [
+    { filterBrowser: "cmd+opt+f", "source.space": "cmd+opt+s" },
+  ]);
+  const single = await mount(t, true, multi.saved[0]);
+  assert.ok(
+    single
+      .fields()
+      .every(
+        (field) => !["source.space", "filterBrowser"].includes(field.props.id),
+      ),
+  );
+  await single.change("copy", "cmd+opt+f");
+  await single.submit();
+  assert.deepEqual(single.saved, [
+    { copy: "cmd+opt+f", "source.space": "cmd+opt+s" },
+  ]);
 });

@@ -48,7 +48,7 @@ npm run build
 - **History Reading Limit**：默认 `1000`，最高 `100000`。切换到“All Profiles”后仍受合并后的总上限约束。
 - **Incognito Tabs**：默认关闭，需要时自行开启。
 
-快捷键通过 `⌘K` → “Shortcut Settings”修改，保存后立即生效。来源切换默认使用 `⌘⇧0/1/2/3`，可分别自定义或留空停用额外绑定；来源动作菜单及下拉框始终保留。扩展偏好中的旧来源快捷键仅在首次没有已保存配置时迁移，后续修改不会生效。
+快捷键通过 `⌘K` → “Shortcut Settings”修改，保存后立即生效。来源切换默认使用 `⌘⇧0/1/2/3`，可分别自定义或留空停用额外绑定。启用 ego lite 时可给 Space 搜索单独设快捷键，启用两款浏览器后还可给 **Filter by Browser** 设快捷键。
 
 在 **Browsers and Profiles** 中分别选择浏览器和 Profile。选择写入 Raycast LocalStorage，关闭命令后仍有效。没有保存过设置时，保留 Chrome 最近配置和临时的 **Switch Chrome Profile** 菜单。保存配置后，书签、历史和可确定归属的 Chrome 普通标签按选择过滤。无法确认归属的标签以及 ego lite 实时标签保留。
 
@@ -76,16 +76,16 @@ npm run build
 
 ### 定位代码
 
-| 需要排查的问题                             | 优先查看                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------- |
-| 列表、来源筛选、快捷键、打开和复制动作     | `src/components/search-browser.tsx`                                             |
-| 输入更新、取消旧查询、分页与配置切换       | `src/hooks/use-browser-search.ts`                                               |
-| 数据加载、刷新、来源错误隔离、结果版本校验 | `src/browser/service.ts`                                                        |
-| 拼音匹配、排序与原文命中范围               | `src/search/engine.ts`、`src/search/highlight.ts`                               |
-| `/t`、`/b`、`/h` 来源前缀                  | `src/search/query.ts`                                                           |
-| 标签页读取、按真实标签 ID 跳转             | `src/browser/chrome.ts`、`src/browser/chrome-scripts.ts`                        |
-| 浏览器配置、书签与历史读取                 | `src/browser/profiles.ts`、`src/browser/bookmarks.ts`、`src/browser/history.ts` |
-| SQLite 只读访问与锁冲突快照                | `src/browser/sqlite.ts`                                                         |
+| 需要排查的问题                             | 优先查看                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| 列表、来源筛选、快捷键、打开和复制动作     | `src/components/search-browser.tsx`                                                                     |
+| 输入更新、取消旧查询、分页与配置切换       | `src/hooks/use-browser-search.ts`                                                                       |
+| 数据加载、刷新、来源错误隔离、结果版本校验 | `src/browser/service.ts`                                                                                |
+| 拼音匹配、排序与原文命中范围               | `src/search/engine.ts`、`src/search/rows.ts`、`src/search/ranked-results.ts`、`src/search/highlight.ts` |
+| `/t`、`/s`、`/b`、`/h` 来源前缀            | `src/search/query.ts`                                                                                   |
+| 标签页读取、按真实标签 ID 跳转             | `src/browser/chrome.ts`、`src/browser/chrome-scripts.ts`                                                |
+| 浏览器配置、书签与历史读取                 | `src/browser/profiles.ts`、`src/browser/bookmarks.ts`、`src/browser/history.ts`                         |
+| SQLite 只读访问与锁冲突快照                | `src/browser/sqlite.ts`                                                                                 |
 
 ### 断点调试（可选）
 
@@ -111,16 +111,17 @@ react-devtools
 
 ## 检查与验证
 
-| 命令                 | 检查内容                                          |
-| -------------------- | ------------------------------------------------- |
-| `npm run typecheck`  | TypeScript 类型检查                               |
-| `npm test`           | 搜索、数据读取、服务状态和内存回归测试            |
-| `npm run lint`       | Raycast 官方 lint、ESLint 与 Prettier 检查        |
-| `npm run format`     | 格式化项目文件，会修改文件                        |
-| `npm run build`      | Raycast 发行构建，写入本机扩展目录                |
-| `npm run check`      | 依次执行构建、类型检查、测试和完整 lint           |
-| `npm run test:local` | 读取两款浏览器的本机文件并输出统计                |
-| `npm run test:live`  | 双浏览器实时标签、Space、首次出结果及全部来源耗时 |
+| 命令                  | 检查内容                                          |
+| --------------------- | ------------------------------------------------- |
+| `npm run typecheck`   | TypeScript 类型检查                               |
+| `npm test`            | 搜索、数据读取、服务状态和内存回归测试            |
+| `npm run lint`        | Raycast 官方 lint、ESLint 与 Prettier 检查        |
+| `npm run format`      | 格式化项目文件，会修改文件                        |
+| `npm run build`       | Raycast 发行构建，写入本机扩展目录                |
+| `npm run check`       | 依次执行构建、类型检查、测试和完整 lint           |
+| `npm run test:local`  | 读取两款浏览器的本机文件并输出统计                |
+| `npm run test:live`   | 双浏览器实时标签、Space、首次出结果及全部来源耗时 |
+| `npm run test:spaces` | 两种搜索模式的 Space ID、近期标题和控制权检查     |
 
 修改代码后，按影响范围运行测试；完成改动后运行 `npm run check`。该命令先构建并生成 `raycast-env.d.ts`，确保全新检出后也能使用生成的偏好类型。仅修改 Markdown 时，可以先做针对性的格式检查：
 
@@ -131,6 +132,8 @@ npx prettier --check CONTRIBUTING.md
 `npm run test:local` 遍历两款浏览器的常规 Profile，读取书签及最近 14 天的历史，跨浏览器保留最新 1,000 条历史。可用 `npm run test:local -- 20000` 加大样本。它会测量读取、索引、固定查询和内存，不访问实时标签。
 
 `npm run test:live` 使用真实 BrowserService，开启两款浏览器的全部常规 Profile 并禁用启动预览。它会并行捕获各浏览器的窗口，读取文件、实时标签及 Space，只打印数量和时间。终端可能请求自动化权限。终端授权与 Raycast 分开判断，计时不含 Raycast 界面和用户操作。两项检查都不会记录页面标题、URL 或 Profile 名称。
+
+`npm run test:spaces` 需要正在运行的 ego lite 和可用的 CLI。建议事先准备两个含相同标题的 Space。脚本先按精确编号逐个检查，再用每个 Space 的近期标题检索，最后再次读取清单比较编号和控制状态。输出 sharedTitles 统计可在其他 Space 找到相同标题的「Space 与标题」组合数。纯 `#数字` 保留给精确编号查询。检查期间如果有人新建、关闭或接管了 Space，清单变化会使验证失败。
 
 涉及 OpenSpec 变更时，在已安装 OpenSpec CLI 的环境中额外执行：
 
@@ -144,7 +147,8 @@ OpenSpec CLI 不属于本项目 npm 依赖；普通本地安装和运行不需�
 
 自动化检查之后，按本次改动选择以下场景进行人工验证，并在 [验证记录](docs/验证记录.md) 中区分“逻辑测试通过”和“真实界面已验证”：
 
-- 打开统一搜索入口并切换来源，并尝试 `/t`、`/b`、`/h` 前缀。
+- 打开统一搜索入口并切换来源，并尝试 `/t`、`/s`、`/b`、`/h` 前缀。
+- 双浏览器模式下用 **Filter by Browser** 缩小范围，再输入 `/s #4`（替换为真实编号）。验证 **Refresh Tabs and Spaces** 不会改变已捕获窗口，临时筛选不写入持久设置。
 - 搜索已知记录，覆盖中文、全拼、首字母、混合查询、URL 和空查询；例如准备“上下文层级”和“上下文类型”两个页面，输入 `sxw` 后再用 `sxwcj` 缩小范围。
 - 连续输入、删除、快速切换查询，确认旧结果不会覆盖新结果；滚动超过一页，检查分页。
 - 用上下键选择，Enter 打开，`⌘Enter` 新建标签，`⇧Enter` 在捕获标签打开，`⌘C` 复制原始完整地址，`⌘K` 打开操作菜单。
@@ -174,7 +178,7 @@ OpenSpec CLI 不属于本项目 npm 依赖；普通本地安装和运行不需�
 
 ## Store 发布
 
-账号、截图、检查及官方审核 PR 的操作步骤见 [Store 提交指南](docs/store-submission.md)。`npm run publish` 调用 Raycast 官方发布工具；不要执行 `npm publish`。
+账号、截图、检查及官方审核 PR 的操作步骤见 [Store 提交指南](docs/store-submission.md)。开发仓库会阻止直接发布。仅生成的生产目录包含官方发布命令。
 
 ## 协作约定
 

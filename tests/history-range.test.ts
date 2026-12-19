@@ -125,3 +125,29 @@ test("历史候选排除未来访问和扩展页，按 Chrome 的截断后过滤
     },
   );
 });
+
+test("SQLite loading and indexing of four long-URL histories share a global limit under 64 MB old-space", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "blaz-history-load-"));
+  try {
+    await execute("/usr/bin/sqlite3", [
+      path.join(directory, "History"),
+      `CREATE TABLE urls (id INTEGER, url TEXT, title TEXT, last_visit_time INTEGER);
+       WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<20000)
+       INSERT INTO urls SELECT n, 'https://example.org/'||n||'/${"reference/".repeat(30)}',
+       '中文开发文档 },'||char(10)||'{ '||n, 13300000000000000-n*1000 FROM seq;`,
+    ]);
+    await execute(
+      process.execPath,
+      [
+        "--max-old-space-size=64",
+        "--import",
+        "tsx",
+        path.join(__dirname, "fixtures/history-load-memory.ts"),
+        directory,
+      ],
+      { timeout: 60000 },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

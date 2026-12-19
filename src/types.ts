@@ -35,6 +35,8 @@ export interface BrowserEntry {
   browserId?: BrowserId;
   spaceId?: number;
   spaceName?: string;
+  spacePinned?: boolean;
+  spaceOwnership?: "user" | "agent" | "agentDelegatedToUser";
   spaceRecentTitles?: string[];
   id: string;
   source: Source;

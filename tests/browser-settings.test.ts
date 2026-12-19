@@ -107,6 +107,11 @@ async function mount(
       act(async () =>
         renderer.root.findByType(Action.SubmitForm).props.onSubmit(),
       ),
+    submitTwice: async () =>
+      act(async () => {
+        const save = renderer.root.findByType(Action.SubmitForm).props.onSubmit;
+        await Promise.all([save(), save()]);
+      }),
     error: () =>
       renderer.root
         .findAllByType(Form.Description)
@@ -190,4 +195,16 @@ test("recovery keeps unavailable profile IDs explicit and does not pop the root 
   await ui.submit();
   assert.deepEqual(ui.saved, [{ egolite: ["Profile 7"] }]);
   assert.equal(pops, 0);
+});
+
+test("重复选择自定义模式不会清空已选 Profile，连续保存只提交一次", async (t) => {
+  const ui = await mount(t, { chrome: ["Default", "Profile 1"] });
+  await ui.change("chrome", "custom");
+  assert.deepEqual(ui.field("chromeProfiles").props.value, [
+    "Default",
+    "Profile 1",
+  ]);
+  await ui.submitTwice();
+  assert.deepEqual(ui.saved, [{ chrome: ["Default", "Profile 1"] }]);
+  assert.equal(pops, 1);
 });

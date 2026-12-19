@@ -28,12 +28,14 @@ export interface DataSnapshot {
   tabWarnings?: Partial<Record<BrowserId, string[]>>;
   profileId: string;
   states: Record<Source, SourceState>;
+  browserStates?: Partial<Record<BrowserId, Record<Source, SourceState>>>;
 }
 export interface SearchRequest {
   requestId: number;
   version: number;
   query: string;
   scope: SearchScope;
+  browserId?: BrowserId;
   offset: number;
 }
 export interface SearchPage {

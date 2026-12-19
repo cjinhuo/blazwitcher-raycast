@@ -6,13 +6,14 @@ import {
 } from "text-search-engine";
 import type {
   BrowserEntry,
+  BrowserId,
   Range,
   SearchScope,
   SearchResult,
   Source,
 } from "../types";
-import { SeenPages } from "./deduplicate";
-import { inSearchScope, replaceRows, spaceKeywords } from "./rows";
+import { RankedResults } from "./ranked-results";
+import { SearchRows, spaceKeywords } from "./rows";
 import { FullUrlSearchIndex } from "./full-url-engine";
 import { normalizeRanges } from "./highlight";
 import { letterMask } from "./letter-mask";
@@ -29,13 +30,12 @@ interface IndexedEntry {
   hostOffset: number;
   letterMask: number;
 }
-interface IndexedResult {
-  row: IndexedEntry;
-  result: SearchResult;
-}
 const MAX_CACHED_TEXT_LENGTH = 5000;
 
-function indexEntry(entry: BrowserEntry): IndexedEntry | undefined {
+function indexEntry(
+  entry: BrowserEntry,
+  hosts: Map<string, string>,
+): IndexedEntry | undefined {
   const originalTitle = entry.title;
   const originalUrl = entry.url;
   const keywords = spaceKeywords(entry);
@@ -51,6 +51,10 @@ function indexEntry(entry: BrowserEntry): IndexedEntry | undefined {
 
     try {
       host = new URL(originalUrl).host;
+      // 相同域名通常跨数千条历史重复。只在当前索引内复用，限制不同站点的额外开销。
+      const cached = hosts.get(host);
+      if (cached !== undefined) host = cached;
+      else if (hosts.size < 1024) hosts.set(host, host);
     } catch {
       return undefined;
     }
@@ -78,7 +82,7 @@ function indexEntry(entry: BrowserEntry): IndexedEntry | undefined {
 
 /** 默认复用 Chrome 的标题与 host 语义，显式增强模式保留原完整网址策略。 */
 export class SearchIndex {
-  private rows: IndexedEntry[] = [];
+  private rows: SearchRows<IndexedEntry>;
   private searchers = new Map<
     IndexedEntry,
     Searcher<IndexedEntry, "title" | "host">
@@ -93,13 +97,13 @@ export class SearchIndex {
     options?: Partial<SearchParameters>,
   ) {
     this.options = normalizeSearchParameters(options);
+    const hosts = new Map<string, string>();
+    this.rows = new SearchRows(
+      strategy === "full-url" ? [] : entries,
+      (entry) => indexEntry(entry, hosts),
+    );
     if (strategy === "full-url") {
       this.enhanced = new FullUrlSearchIndex(entries, options);
-      return;
-    }
-    for (const entry of entries) {
-      const row = indexEntry(entry);
-      if (row) this.rows.push(row);
     }
   }
 
@@ -108,7 +112,7 @@ export class SearchIndex {
       this.enhanced.replaceSource(source, entries);
       return;
     }
-    this.rows = replaceRows(this.rows, source, entries, indexEntry, (row) => {
+    this.rows.replace(source, entries, (row) => {
       if (this.searchers.delete(row))
         this.cachedTextLength -= row.title.length + row.host.length;
     });
@@ -179,114 +183,82 @@ export class SearchIndex {
     query: string,
     scope: SearchScope,
     cancelled: () => boolean = () => false,
+    browserId?: BrowserId,
   ): Promise<SearchResult[]> {
-    if (this.enhanced) return this.enhanced.search(query, scope, cancelled);
-    const trimmedQuery = query.trim();
+    if (this.enhanced)
+      return this.enhanced.search(query, scope, cancelled, browserId);
+    const { text: trimmedQuery, groups } = this.rows.select(scope, query);
     const normalized = trimmedQuery.toLocaleLowerCase();
     let requiredLetters = 0;
     for (const char of normalized) {
       const code = char.charCodeAt(0);
       if (code >= 97 && code <= 122) requiredLetters |= 1 << (code - 97);
     }
-    const results: IndexedResult[] = [];
-    for (let i = 0; i < this.rows.length; i++) {
-      if (i % 250 === 0) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        if (cancelled()) return [];
-      }
-      const row = this.rows[i];
-      if (!inSearchScope(row.entry, scope)) continue;
-      if ((row.letterMask & requiredLetters) !== requiredLetters) continue;
-      if (!normalized) {
-        results.push({
-          row,
-          result: {
-            entry: row.entry,
-            titleRanges: [],
-            urlRanges: [],
-            score: 0,
-          },
-        });
-        continue;
-      }
-      const hit = this.match(row, normalized);
-      // 与 Chrome createListSearcher 一样，合并空格后再检查严格度。
-      if (!hit || !isStrictnessSatisfied(0.6, trimmedQuery, hit.hitRanges))
-        continue;
-      const titleRanges = normalizeRanges(
-        hit.fieldHitRanges.title,
-        row.title.length,
-      ).map(([start, end]): [number, number] => [
-        start + row.titleOffset,
-        end + row.titleOffset,
-      ]);
-      const urlRanges =
-        row.hostOffset < 0
-          ? []
-          : normalizeRanges(hit.fieldHitRanges.host, row.host.length).map(
-              ([start, end]): [number, number] => [
-                start + row.hostOffset,
-                end + row.hostOffset,
-              ],
-            );
-      results.push({
-        row,
-        result: {
+    const results = new RankedResults(this.options, "chrome", true);
+    // 非空查询至少命中一段，空查询同分。在最高分满额后，后续稳定排序的同分行不可能入选。
+    const bestScore = normalized ? -1 : 0;
+    let processed = 0;
+    for (const group of groups) {
+      for (const row of group) {
+        if (processed++ % 250 === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (cancelled()) return [];
+        }
+        if (
+          browserId &&
+          (row.entry.browserId ?? row.entry.profile?.browserId ?? "chrome") !==
+            browserId
+        )
+          continue;
+        if ((row.letterMask & requiredLetters) !== requiredLetters) continue;
+        const source = row.entry.source;
+        if (source !== "tab" && results.filledAtScore(source, bestScore)) {
+          if (source === "bookmark") break;
+          if (this.rows.canSkipHistory(scope, row.originalUrl)) continue;
+        }
+        if (!normalized) {
+          results.push(
+            {
+              entry: row.entry,
+              titleRanges: [],
+              urlRanges: [],
+              score: 0,
+            },
+            row.originalTitle,
+            row.originalUrl,
+          );
+          continue;
+        }
+        const hit = this.match(row, normalized);
+        // 与 Chrome createListSearcher 一样，合并空格后再检查严格度。
+        if (!hit || !isStrictnessSatisfied(0.6, trimmedQuery, hit.hitRanges))
+          continue;
+        const result: SearchResult = {
           entry: row.entry,
-          titleRanges,
-          urlRanges,
+          titleRanges: [],
+          urlRanges: [],
           score: -hit.hitRanges.length,
-        },
-      });
+        };
+        // 大量同分匹配只需保留排名靠前的原文范围。
+        if (!results.push(result, row.originalTitle, row.originalUrl)) continue;
+        result.titleRanges = normalizeRanges(
+          hit.fieldHitRanges.title,
+          row.title.length,
+        ).map(([start, end]): [number, number] => [
+          start + row.titleOffset,
+          end + row.titleOffset,
+        ]);
+        result.urlRanges =
+          row.hostOffset < 0
+            ? []
+            : normalizeRanges(hit.fieldHitRanges.host, row.host.length).map(
+                ([start, end]): [number, number] => [
+                  start + row.hostOffset,
+                  end + row.hostOffset,
+                ],
+              );
+      }
     }
-    return orderChromeResults(results, this.options);
+    return results.finish();
   }
-}
-
-/** 命中段数负责相关度；来源内时间排序和最终全局排序均保持稳定。 */
-function orderChromeResults(
-  matches: IndexedResult[],
-  options: SearchParameters,
-): SearchResult[] {
-  const tabs: IndexedResult[] = [];
-  const histories: IndexedResult[] = [];
-  const bookmarks: IndexedResult[] = [];
-  const seen = new SeenPages();
-  // 来源优先级与异步完成顺序无关，不必每批都对整个索引重排。
-  for (const source of ["tab", "history", "bookmark"] as const) {
-    const target =
-      source === "tab" ? tabs : source === "history" ? histories : bookmarks;
-    for (const match of matches) {
-      const { row } = match;
-      if (
-        row.entry.source === source &&
-        seen.keep(row.entry, row.originalTitle, row.originalUrl)
-      )
-        target.push(match);
-    }
-  }
-  const segments = (a: IndexedResult, b: IndexedResult) =>
-    b.result.score - a.result.score;
-  return [
-    ...tabs
-      .sort((a, b) => {
-        const first = a.row.entry.lastAccessed;
-        const second = b.row.entry.lastAccessed;
-        // JXA 没有最近访问时间，不能伪造；缺失时保留采集顺序。
-        return first === undefined || second === undefined ? 0 : second - first;
-      })
-      .sort(segments)
-      .sort(
-        (a, b) => Number(!!b.row.entry.active) - Number(!!a.row.entry.active),
-      ),
-    ...histories
-      .sort(
-        (a, b) => (b.row.entry.visitedAt ?? 0) - (a.row.entry.visitedAt ?? 0),
-      )
-      .sort(segments)
-      .slice(0, options.historyDisplayCount),
-    ...bookmarks.sort(segments).slice(0, options.bookmarkDisplayCount),
-  ]
-    .sort(segments)
-    .map(({ result }) => result);
 }

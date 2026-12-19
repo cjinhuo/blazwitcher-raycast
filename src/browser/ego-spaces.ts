@@ -18,8 +18,8 @@ const cli = path.join(homedir(), ".local/bin/ego-browser");
 const prefix = "blazwitcher-spaces:";
 const listSpaces = `
 const spaces = await listTaskSpaces();
-console.log("${prefix}" + JSON.stringify(spaces.map(({ id, name, recentTabTitles }) =>
-  ({ id, name, recentTabTitles }))));
+console.log("${prefix}" + JSON.stringify(spaces.map(({ id, name, recentTabTitles, pinned, ownership }) =>
+  ({ id, name, recentTabTitles, pinned, ownership }))));
 `;
 
 function parseSpaces(output: string) {
@@ -48,6 +48,12 @@ function parseSpaces(output: string) {
       id: `space:${row.id}`,
       spaceId: row.id,
       spaceName: name,
+      ...(row.pinned === true && { spacePinned: true }),
+      ...((row.ownership === "user" ||
+        row.ownership === "agent" ||
+        row.ownership === "agentDelegatedToUser") && {
+        spaceOwnership: row.ownership,
+      }),
       spaceRecentTitles: titles,
       title: name || `Space ${row.id}`,
       url: "",
