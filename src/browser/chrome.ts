@@ -134,7 +134,12 @@ export async function navigateTo(entry: BrowserEntry) {
   if (entry.source === "tab") {
     if (!entry.tabId || !/^[1-9]\d*$/.test(entry.tabId))
       throw new Error("INVALID_TAB_ID");
-    await runJxa(FOCUS_TAB_SCRIPT, entry.tabId, entry.browserId ?? "chrome");
+    if (entry.windowId && !/^[1-9]\d*$/.test(entry.windowId))
+      throw new Error("INVALID_TARGET");
+    const target = entry.windowId
+      ? JSON.stringify({ tabId: entry.tabId, windowId: entry.windowId })
+      : entry.tabId;
+    await runJxa(FOCUS_TAB_SCRIPT, target, entry.browserId ?? "chrome");
   } else {
     await executeFile("/usr/bin/open", openUrlArguments(entry), {
       timeout: 10000,

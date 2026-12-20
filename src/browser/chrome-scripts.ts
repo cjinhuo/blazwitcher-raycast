@@ -74,15 +74,28 @@ function tabIds(window) {
 export const FOCUS_TAB_SCRIPT = String.raw`
 ${tabIdsHelper}
 function run(argv) {
-  var target = String(argv[0] || "");
-  if (!/^[1-9][0-9]*$/.test(target)) throw new Error("INVALID_TAB_ID");
+  var raw = String(argv[0] || "");
+  var target = raw;
+  var targetWindow;
+  try {
+    var parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      target = String(parsed.tabId || "");
+      targetWindow = String(parsed.windowId || "");
+    }
+  } catch (error) {}
+  if (!/^[1-9][0-9]*$/.test(target) || (targetWindow && !/^[1-9][0-9]*$/.test(targetWindow)))
+    throw new Error("INVALID_TAB_ID");
   var chrome = Application(argv[1] || "com.google.Chrome");
   if (!chrome.running()) throw new Error("CHROME_NOT_RUNNING");
   for (var attempt = 0; attempt < 3; attempt++) {
     var windows = chrome.windows();
     var found = false;
+    var windowMatched = !targetWindow;
     for (var w = 0; w < windows.length; w++) {
       var window = windows[w];
+      if (targetWindow && String(window.id()) !== targetWindow) continue;
+      windowMatched = true;
       var ids = tabIds(window);
       for (var t = 0; t < ids.length; t++) {
         if (String(ids[t]) !== target) continue;
@@ -97,6 +110,7 @@ function run(argv) {
       }
       if (found) break;
     }
+    if (!windowMatched) throw new Error("TARGET_WINDOW_NOT_FOUND");
     if (!found) throw new Error("TAB_NOT_FOUND");
   }
   throw new Error("TAB_MOVED_DURING_FOCUS");

@@ -222,6 +222,34 @@ test("脚本按实时 ID 定位跨窗口标签，关闭后明确失败", () => {
   );
 });
 
+test("标签 ID 重复时优先使用窗口 ID", () => {
+  const windows = [mockWindow(1, [20]), mockWindow(2, [20])];
+  const Application = () => ({
+    running: () => true,
+    windows: () => windows,
+    activate: () => {},
+  });
+  const context = vm.createContext({ Application });
+  vm.runInContext(FOCUS_TAB_SCRIPT, context);
+  assert.equal(
+    vm.runInContext(
+      'run([JSON.stringify({tabId:"20",windowId:"2"})])',
+      context,
+    ),
+    "20",
+  );
+  assert.equal(windows[0].activeTabIndex(), 1);
+  assert.equal(windows[1].activeTabIndex(), 1);
+  assert.throws(
+    () =>
+      vm.runInContext(
+        'run([JSON.stringify({tabId:"20",windowId:"9"})])',
+        context,
+      ),
+    /TARGET_WINDOW_NOT_FOUND/,
+  );
+});
+
 test("标签脚本使用 JSON 保留特殊标题，无痕默认不读", () => {
   const windows = [
     mockWindow(1, [1]),
