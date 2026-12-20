@@ -30,6 +30,8 @@
 
 这个筛选只在本次命令中生效。选 **All Selected Browsers** 即可恢复合并列表，搜索词会保留。
 
+如果想同时看 Chrome 和 ego lite 的某个 Space，按 <kbd>⌘ K</kbd> → **Filter by Space**，选择例如 **Space #2 · Design Studio**。列表会保留全部 Chrome 结果，并保留所选 Space 的元数据行和近期标题。ego lite 公开接口目前不能把后台 Space 的实时标签、书签或历史可靠关联到 Space，因此这些记录不会被错误归入所选 Space。选择 Space 后，浏览器筛选会回到 **All Selected Browsers**。选择 **Google Chrome** 会清除 Space 筛选。
+
 ## 启用双浏览器
 
 本文演示多浏览器开发版。[Raycast 商店](https://www.raycast.com/julian0197/blazwitcher)提供已发布版本。要运行当前代码，请在 Mac 上安装 [Raycast](https://www.raycast.com/) 和 Node.js 22.22.2 或更高版本，在项目目录执行以下命令。
@@ -111,16 +113,17 @@ npm run dev
 
 ## 自定义快捷键
 
-按 <kbd>⌘ K</kbd> → **Shortcut Settings**。同时启用两款浏览器后，找到下面两个默认留空的字段，填入示例组合，再按 <kbd>⌘ ↵</kbd> 选择 **Save Shortcuts**。
+按 <kbd>⌘ K</kbd> → **Shortcut Settings**。启用 ego lite 后，**Search ego lite Spaces** 默认填入 `cmd+opt+s`。可以直接使用，也可以修改后按 <kbd>⌘ ↵</kbd> 选择 **Save Shortcuts**。
 
-| 字段                       | 示例输入    | 效果                                           |
-| :------------------------- | :---------- | :--------------------------------------------- |
-| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> 保留 `xmzb`，只显示两个 Space |
-| **Filter by Browser**      | `cmd+opt+f` | <kbd>⌘ ⌥ F</kbd> 直接展开浏览器菜单            |
+| 字段                       | 示例输入    | 效果                                                          |
+| :------------------------- | :---------- | :------------------------------------------------------------ |
+| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> 保留 `xmzb`，只显示两个 Space                |
+| **Filter by Browser**      | 可选动作    | <kbd>⌘ K</kbd> → **Filter by Browser** 临时缩小范围           |
+| **Filter by Space**        | 仅动作菜单  | <kbd>⌘ K</kbd> → **Filter by Space** 保留 Chrome 和一个 Space |
 
 ![给 Space 搜索和浏览器菜单设快捷键，再用新按键从六条结果切到两个 Space 并展开浏览器菜单](media/configure-shortcuts.gif)
 
-默认 <kbd>⌘ ⇧ 0</kbd> 到 <kbd>⌘ ⇧ 3</kbd> 依次选择全部、标签、书签、历史。如果 macOS 把 <kbd>⌘ ⇧ 3</kbd> 用于截图，输入 `/h` 或为 **Search History** 换一个组合。清空字段可以停用附加快捷键，菜单动作仍会保留。[查看快捷键表单原图](media/shortcut-settings.png)
+默认 <kbd>⌘ ⇧ 0</kbd> 到 <kbd>⌘ ⇧ 3</kbd> 依次选择全部、标签、书签、历史。如果 macOS 把 <kbd>⌘ ⇧ 3</kbd> 用于截图，输入 `/h` 或为 **Search History** 换一个组合。清空字段可以停用附加快捷键，菜单动作仍会保留。这个快捷键只切换 Blazwitcher 的搜索范围，ego lite 自己的 Space 选择器仍使用 <kbd>⌥ S</kbd>。[查看快捷键表单原图](media/shortcut-settings.png)
 
 ## 调整搜索范围
 

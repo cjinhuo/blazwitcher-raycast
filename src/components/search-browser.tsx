@@ -29,7 +29,11 @@ import { useBrowserSearch } from "../hooks/use-browser-search";
 import { useFavicons } from "../hooks/use-favicons";
 import { usePagePreview } from "../hooks/use-page-preview";
 import { ResultDetail } from "./result-detail";
-import { BrowserResultItem, compactLabel } from "./browser-result-item";
+import {
+  BrowserResultItem,
+  compactLabel,
+  spaceDisplayTitle,
+} from "./browser-result-item";
 import { raycastShortcut } from "../shortcuts";
 import { parseQuery, switchScope } from "../search/query";
 import { createResultSections } from "../search/result-sections";
@@ -194,6 +198,7 @@ function BrowserSearch({
   );
   const shortcuts = useShortcuts();
   const [browserId, setBrowserId] = useState<BrowserId>();
+  const [spaceId, setSpaceId] = useState<number>();
   const [selectedId, setSelectedId] = useState<string | null>();
   const [showDetail, setShowDetail] = useState(false);
   // 不注册不可用能力的动作和快捷键，避免进入只有安装提示的详情栏。
@@ -204,8 +209,21 @@ function BrowserSearch({
   const multipleBrowsers = Boolean(browsers?.chrome && browsers.egolite);
   const browserName = browserId && browserDefinition(browserId).name;
   const query = parseQuery(input, selectedScope, spaces);
-  const state = useBrowserSearch(options, query.text, query.scope, browserId);
+  const state = useBrowserSearch(
+    options,
+    query.text,
+    query.scope,
+    browserId,
+    spaceId,
+  );
   const { page, snapshot } = state;
+  const availableSpaces = spaces ? state.service.listSpaces() : [];
+  const selectedSpace = availableSpaces.find(
+    (space) => space.spaceId === spaceId,
+  );
+  useEffect(() => {
+    if (spaceId !== undefined && !selectedSpace) setSpaceId(undefined);
+  }, [spaceId, selectedSpace]);
   const duplicateProfiles = useMemo(() => {
     const seen = new Set<string>();
     const duplicates = new Set<string>();
@@ -261,6 +279,7 @@ function BrowserSearch({
       state.resetSelection();
       setBrowserId(undefined);
       setSelectedId(undefined);
+      setSpaceId(undefined);
       setShowDetail(false);
     });
   const selectScope = (scope: SearchScope) => {
@@ -270,6 +289,7 @@ function BrowserSearch({
     if (id === browserId) return;
     state.cancel();
     setSelectedId(undefined);
+    if (id === "chrome" && spaceId !== undefined) setSpaceId(undefined);
     setBrowserId(id);
     if (
       id === "chrome" &&
@@ -280,6 +300,13 @@ function BrowserSearch({
         scope: "all",
       });
     }
+  };
+  const selectSpace = (next?: number) => {
+    if (next === spaceId) return;
+    state.cancel();
+    setSelectedId(undefined);
+    if (next !== undefined && browserId !== undefined) setBrowserId(undefined);
+    setSpaceId(next);
   };
 
   const failed = browserIds.filter(
@@ -336,6 +363,23 @@ function BrowserSearch({
               title={browserDefinition(id).name}
               icon={browserId === id ? Icon.Checkmark : Icon.AppWindow}
               onAction={() => selectBrowser(id)}
+            />
+          ))}
+        </ActionPanel.Submenu>
+      )}
+      {availableSpaces.length > 0 && (
+        <ActionPanel.Submenu title="Filter by Space" icon={Icon.Layers}>
+          <Action
+            title="All Spaces"
+            icon={spaceId === undefined ? Icon.Checkmark : Icon.Layers}
+            onAction={() => selectSpace()}
+          />
+          {availableSpaces.map((space) => (
+            <Action
+              key={space.id}
+              title={spaceDisplayTitle(space)}
+              icon={space.spaceId === spaceId ? Icon.Checkmark : Icon.Layers}
+              onAction={() => selectSpace(space.spaceId)}
             />
           ))}
         </ActionPanel.Submenu>
@@ -472,11 +516,13 @@ function BrowserSearch({
       }}
       onSelectionChange={setSelectedId}
       searchBarPlaceholder={
-        browserName
-          ? `Search ${browserName}…`
-          : browsers?.egolite
-            ? "Search Spaces, tabs, bookmarks, and history…"
-            : "Search tabs, bookmarks, and history with Pinyin…"
+        selectedSpace
+          ? `Search Chrome + ${spaceDisplayTitle(selectedSpace)}…`
+          : browserName
+            ? `Search ${browserName}…`
+            : browsers?.egolite
+              ? "Search Spaces, tabs, bookmarks, and history…"
+              : "Search tabs, bookmarks, and history with Pinyin…"
       }
       searchBarAccessory={
         <List.Dropdown
@@ -515,7 +561,7 @@ function BrowserSearch({
           title={section.title}
           subtitle={
             index === 0
-              ? `${browserName ? browserName + " · " : ""}${resultSummary}${cached ? " · Loading full data" : ""}`
+              ? `${browserName ? browserName + " · " : ""}${selectedSpace ? spaceDisplayTitle(selectedSpace) + " · " : ""}${resultSummary}${cached ? " · Loading full data" : ""}`
               : undefined
           }
         >
@@ -564,11 +610,13 @@ function BrowserSearch({
               : "No Matching Results"
         }
         description={
-          query.scope === "space"
-            ? "Try a name, a recent title, or /s #4. Space search needs ego-browser and a running ego lite."
-            : browserName
-              ? "Press ⌘K → Filter by Browser → All Selected Browsers to search both browsers."
-              : "Try Pinyin or a URL. Press ⌘K to choose Browsers and Profiles."
+          spaceId !== undefined
+            ? "Try another keyword or choose All Spaces from ⌘K. Chrome results remain available with the selected Space."
+            : query.scope === "space"
+              ? "Try a name, a recent title, or /s #4. Space search needs ego-browser and a running ego lite."
+              : browserName
+                ? "Press ⌘K → Filter by Browser → All Selected Browsers to search both browsers."
+                : "Try Pinyin or a URL. Press ⌘K to choose Browsers and Profiles."
         }
         icon={Icon.MagnifyingGlass}
         actions={actions()}

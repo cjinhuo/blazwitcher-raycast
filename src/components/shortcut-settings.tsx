@@ -125,7 +125,7 @@ export function ShortcutSettings({
     >
       <Form.Description
         title="Instructions"
-        text="Enter a combination such as cmd+shift+1, ctrl+o, or shift+enter. Leave a field blank to disable its additional shortcut. Actions remain available in the menu. Raycast always assigns Enter and ⌘Enter to the first two result actions; custom shortcuts are additional bindings."
+        text="Enter a combination such as cmd+shift+1, ctrl+o, or shift+enter. Search ego lite Spaces starts with cmd+opt+s and can be changed here. This shortcut changes Blazwitcher’s search scope. ego lite’s own Space picker remains ⌥S. Leave a field blank to disable an additional shortcut. Actions remain available in the menu. Raycast always assigns Enter and ⌘Enter to the first two result actions; custom shortcuts are additional bindings."
       />
       {error && <Form.Description title="Configuration Status" text={error} />}
       {errors.length > 0 && (

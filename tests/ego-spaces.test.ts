@@ -46,7 +46,7 @@ test("Space discovery uses only the read-only list and preserves independent ide
     ["space:0", "space:1", "space:2"],
   );
   assert.equal(entries[0].spaceId, 0);
-  assert.equal(entries[0].title, "Space 0");
+  assert.equal(entries[0].title, "Space #0");
   assert.equal(entries[0].spaceName, "");
   assert.deepEqual(entries[1], {
     browserId: "egolite",

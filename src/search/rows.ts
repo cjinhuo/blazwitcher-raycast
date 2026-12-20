@@ -30,6 +30,13 @@ export class SearchRows<
   private historyNewestFirst?: boolean;
   private bookmarkUrls?: Set<string>;
 
+  private matchesSpace(entry: BrowserEntry, spaceId?: number) {
+    if (spaceId === undefined) return true;
+    const browserId = entry.browserId ?? entry.profile?.browserId ?? "chrome";
+    if (browserId !== "egolite") return true;
+    return entry.source === "tab" && !entry.tabId && entry.spaceId === spaceId;
+  }
+
   get hasLegacyEntries() {
     return this.legacy.size > 0;
   }
@@ -55,23 +62,35 @@ export class SearchRows<
     );
   }
 
-  select(scope: SearchScope, query: string) {
+  select(scope: SearchScope, query: string, spaceId?: number) {
     const text = query.trim();
+    const filter = (row: Row) => this.matchesSpace(row.entry, spaceId);
     if (scope === "space") {
       if (/^#\d+$/.test(text)) {
         const id = Number(text.slice(1));
         return {
           text: "",
-          groups: [this.spaces.filter(({ entry }) => entry.spaceId === id)],
+          groups: [
+            this.spaces.filter(
+              ({ entry }) =>
+                entry.spaceId === id && this.matchesSpace(entry, spaceId),
+            ),
+          ],
         };
       }
-      return { text, groups: [this.spaces] };
+      return { text, groups: [this.spaces.filter(filter)] };
     }
     const { tab, history, bookmark } = this.bySource;
     return {
       text,
       groups:
-        scope === "all" ? [tab, history, bookmark] : [this.bySource[scope]],
+        scope === "all"
+          ? [
+              tab.filter(filter),
+              history.filter(filter),
+              bookmark.filter(filter),
+            ]
+          : [this.bySource[scope].filter(filter)],
     };
   }
 

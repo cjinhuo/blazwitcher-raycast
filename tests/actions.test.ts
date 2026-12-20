@@ -127,6 +127,14 @@ test("新增详情快捷键不会覆盖已保存的合法 cmd+d 绑定", () => {
   assert.ok(validateShortcuts({ ...overrides, toggleDetail: "cmd+d" }).length);
 });
 
+test("新增 Space 快捷键不会让旧的 cmd+opt+s 配置失效", () => {
+  const config = loadShortcutConfig(
+    serializeShortcuts({ filterBrowser: "cmd+opt+s" }),
+  );
+  assert.equal(config.error, undefined);
+  assert.equal(effectiveShortcuts(config.overrides)["source.space"], null);
+});
+
 test("同来源与通用动作不能冲突，不同来源的专属动作可复用按键", () => {
   assert.deepEqual(
     validateShortcuts({ "tab.open": "ctrl+o", "bookmark.open": "ctrl+o" }),

@@ -169,8 +169,9 @@ export class FullUrlSearchIndex {
     scope: SearchScope,
     cancelled: () => boolean = () => false,
     browserId?: BrowserId,
+    spaceId?: number,
   ): Promise<SearchResult[]> {
-    const { text, groups } = this.rows.select(scope, query);
+    const { text, groups } = this.rows.select(scope, query, spaceId);
     const normalized = text.toLocaleLowerCase();
     const fallbackQuery = normalized
       .split(/\s+/)

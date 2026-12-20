@@ -7,7 +7,7 @@ import {
   raycastShortcut,
 } from "../src/shortcuts";
 
-function sourceShortcut(scope: Scope) {
+function sourceShortcut(scope: Scope | "space") {
   return raycastShortcut(
     effectiveShortcuts(loadShortcutConfig(undefined).overrides)[
       `source.${scope}`
@@ -78,6 +78,22 @@ test("来源快捷键默认命令组合，自定义设置可改控制组合或�
       undefined,
     );
   }
+  assert.deepEqual(sourceShortcut("space"), {
+    modifiers: ["cmd", "opt"],
+    key: "s",
+  });
+  assert.deepEqual(
+    raycastShortcut(
+      effectiveShortcuts({ "source.space": "ctrl+shift+s" })["source.space"],
+    ),
+    { modifiers: ["ctrl", "shift"], key: "s" },
+  );
+  assert.equal(
+    raycastShortcut(
+      effectiveShortcuts({ "source.space": null })["source.space"],
+    ),
+    undefined,
+  );
 });
 
 test("Space 专用前缀只在启用 ego lite 后生效，切换来源保留输入", () => {

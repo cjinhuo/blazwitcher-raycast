@@ -30,6 +30,8 @@ You opened the weekly report in two accounts. Now you need the design review. Op
 
 The browser filter lasts for this command session. Choose **All Selected Browsers** to bring both back without retyping the query.
 
+To combine Chrome with one ego lite Space, press <kbd>⌘ K</kbd> → **Filter by Space** and choose a Space such as **Space #2 · Design Studio**. The list keeps all Chrome results and the selected Space metadata row, including its recent titles. ego lite's public API does not attach live tabs, bookmarks, or history to a background Space, so those records are not attributed to the selected Space. Choosing a Space returns the browser filter to **All Selected Browsers**. Choosing **Google Chrome** clears the Space filter.
+
 ## Enable both browsers
 
 This guide covers the multi-browser development build. The [Raycast Store](https://www.raycast.com/julian0197/blazwitcher) hosts the published version. To run this checkout, install [Raycast for macOS](https://www.raycast.com/) and Node.js 22.22.2 or later, then run these commands in the project directory.
@@ -111,16 +113,17 @@ If a captured target closes, the action stops. Reopen **Search Browser** to capt
 
 ## Assign your own shortcuts
 
-Press <kbd>⌘ K</kbd> → **Shortcut Settings**. With both browsers enabled, find these two empty fields, enter the example bindings, and press <kbd>⌘ ↵</kbd> to **Save Shortcuts**.
+Press <kbd>⌘ K</kbd> → **Shortcut Settings**. With ego lite enabled, **Search ego lite Spaces** is prefilled with `cmd+opt+s`. You can keep it or change it, then press <kbd>⌘ ↵</kbd> to **Save Shortcuts**.
 
-| Field                      | Enter       | Try it                                                      |
-| :------------------------- | :---------- | :---------------------------------------------------------- |
-| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> keeps `xmzb` and shows just the two Spaces |
-| **Filter by Browser**      | `cmd+opt+f` | <kbd>⌘ ⌥ F</kbd> opens the browser menu directly            |
+| Field                      | Enter       | Try it                                                             |
+| :------------------------- | :---------- | :----------------------------------------------------------------- |
+| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> keeps `xmzb` and shows just the two Spaces        |
+| **Filter by Browser**      | optional    | <kbd>⌘ K</kbd> → **Filter by Browser** narrows the current session |
+| **Filter by Space**        | action only | <kbd>⌘ K</kbd> → **Filter by Space** keeps Chrome plus one Space   |
 
 ![Assign shortcuts to Space search and the browser filter. Use them to narrow six results to two Spaces and bring up the browser menu](media/configure-shortcuts.gif)
 
-<kbd>⌘ ⇧ 0</kbd> through <kbd>⌘ ⇧ 3</kbd> select all sources, tabs, bookmarks, and history. If macOS uses <kbd>⌘ ⇧ 3</kbd> for screenshots, type `/h` or rebind **Search History**. Clear a field to disable its extra shortcut. The action stays in the menu. [View the shortcut form](media/shortcut-settings.png)
+<kbd>⌘ ⇧ 0</kbd> through <kbd>⌘ ⇧ 3</kbd> select all sources, tabs, bookmarks, and history. If macOS uses <kbd>⌘ ⇧ 3</kbd> for screenshots, type `/h` or rebind **Search History**. Clear a field to disable its extra shortcut. The action stays in the menu. This shortcut only changes Blazwitcher’s search scope. ego lite’s own Space picker remains <kbd>⌥ S</kbd>. [View the shortcut form](media/shortcut-settings.png)
 
 ## Tune your search
 

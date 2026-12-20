@@ -67,7 +67,7 @@ export function resultDetailMarkdown(
       [`ego lite · Space #${entry.spaceId}`, ownership, pinned]
         .filter(Boolean)
         .join(" · "),
-      "Show ego lite and press ⌥S to choose this Space.",
+      "Show ego lite, then press ⌥S to choose this Space.",
       ...((entry.spaceRecentTitles ?? []).length
         ? [
             "#### Recent Titles",

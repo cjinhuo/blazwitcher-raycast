@@ -55,7 +55,7 @@ function parseSpaces(output: string) {
         spaceOwnership: row.ownership,
       }),
       spaceRecentTitles: titles,
-      title: name || `Space ${row.id}`,
+      title: name || `Space #${row.id}`,
       url: "",
     });
   }
