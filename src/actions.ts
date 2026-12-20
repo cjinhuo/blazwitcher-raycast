@@ -41,7 +41,7 @@ export const actionDefinitions: ActionDefinition[] = [
     id: "source.space",
     title: "Search ego lite Spaces",
     group: "common",
-    defaultShortcut: null,
+    defaultShortcut: "cmd+opt+s",
   },
   {
     id: "filterBrowser",

@@ -12,6 +12,7 @@ export const pendingSearches: PendingSearch[] = [];
 export const currentService = {
   refreshSnapshot: () => {},
   publishMore: () => {},
+  listSpaces: () => [],
 };
 
 export class BrowserService {
@@ -28,6 +29,10 @@ export class BrowserService {
 
   async configure() {
     this.publishSnapshot();
+  }
+
+  listSpaces() {
+    return currentService.listSpaces();
   }
 
   pause() {}

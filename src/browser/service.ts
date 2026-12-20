@@ -219,6 +219,14 @@ export class BrowserService {
     };
   }
 
+  listSpaces(): BrowserEntry[] {
+    return (
+      this.browsers
+        .find(({ id }) => id === "egolite")
+        ?.space.entries.map((entry) => entry) ?? []
+    );
+  }
+
   private changed() {
     this.version++;
     this.searchToken++;
@@ -741,6 +749,8 @@ export class BrowserService {
       request.version !== this.version ||
       (request.scope !== "space" && !isScope(request.scope)) ||
       typeof request.query !== "string" ||
+      (request.spaceId !== undefined &&
+        (!Number.isSafeInteger(request.spaceId) || request.spaceId < 0)) ||
       !Number.isSafeInteger(request.offset) ||
       request.offset < 0
     )
@@ -762,6 +772,7 @@ export class BrowserService {
       this.version,
       this.options.searchStrategy,
       request.browserId,
+      request.spaceId,
       searchScope,
       request.query,
     ]);
@@ -773,6 +784,7 @@ export class BrowserService {
             searchScope,
             () => token !== this.searchToken,
             request.browserId,
+            request.spaceId,
           );
     if (token !== this.searchToken || request.version !== this.version)
       throw new Error("STALE_RESULT");

@@ -89,6 +89,7 @@ export const useShortcuts = () => ({
 export const useFavicons = () => undefined;
 let page: SearchPage | undefined;
 let snapshot: DataSnapshot | undefined;
+let listedSpaces: BrowserEntry[] = [];
 let refreshReads = 0;
 let refresh: () => Promise<void> = async () => {
   refreshReads++;
@@ -98,15 +99,26 @@ export const usePagePreview = (entry: BrowserEntry | undefined) => {
   previewEntry = entry;
   return { isLoading: false, refresh: () => {}, markdown: entry?.title };
 };
-let lastRequest: { text: string; scope: SearchScope; browserId?: BrowserId };
+let lastRequest: {
+  text: string;
+  scope: SearchScope;
+  browserId?: BrowserId;
+  spaceId?: number;
+};
 let lastRecheck: unknown[] | undefined;
 export function useBrowserSearch(
   _options: unknown,
   text: string,
   scope: SearchScope,
   browserId?: BrowserId,
+  spaceId?: number,
 ) {
-  lastRequest = { text, scope, browserId };
+  lastRequest = {
+    text,
+    scope,
+    browserId,
+    ...(spaceId !== undefined && { spaceId }),
+  };
   return {
     page,
     snapshot,
@@ -118,6 +130,7 @@ export function useBrowserSearch(
       },
       refresh: () => refresh(),
       snapshot: () => snapshot,
+      listSpaces: () => listedSpaces,
       entry: ({ id }: { id: string }) => {
         const entry = page?.results.find(
           (result) => result.entry.id === id,
@@ -341,9 +354,10 @@ test("仅启用 ego lite 时不捕获 Chrome，Space 0 没有页面操作，选�
   });
   await ui.update();
   const item = ui.renderer.root.findByType(List.Item);
+  assert.equal(item.props.title.value, "Space #0 · Work");
   assert.match(item.props.accessories.at(-1).text, /Space #0/);
   assert.equal(item.props.accessories[0].icon, Icon.Pin);
-  assert.equal(item.props.subtitle.value, "Example");
+  assert.equal(item.props.subtitle.value, "Recent titles · Example");
   const actions = ui.renderer.root
     .findAllByType(Action)
     .map((action) => action.props.title);
@@ -482,6 +496,80 @@ test("双浏览器临时过滤保留查询，Space 来源自动解除冲突，�
     );
     assert.equal(ui.list().props.searchBarAccessory.props.value, "all");
   }
+});
+
+test("双浏览器可独立按 ego lite Space 过滤并保留 Chrome", async (t) => {
+  storedSelection = JSON.stringify({ chrome: "all", egolite: "all" });
+  listedSpaces = [
+    {
+      id: "egolite:space:2",
+      browserId: "egolite",
+      source: "tab",
+      title: "MSK",
+      url: "",
+      spaceId: 2,
+      spaceName: "MSK",
+      spaceRecentTitles: ["Market data"],
+    },
+  ];
+  t.after(() => {
+    storedSelection = undefined;
+    listedSpaces = [];
+  });
+  const ui = await mount(t);
+  snapshot = {
+    version: 1,
+    profileId: "",
+    profiles: [],
+    states: {
+      tab: { count: 2, loading: false, warnings: [] },
+      history: { count: 1, loading: false, warnings: [] },
+      bookmark: { count: 0, loading: false, warnings: [] },
+    },
+  };
+  page = results(["chrome", "space"]);
+  await ui.update();
+  const browserMenu = () =>
+    ui.renderer.root
+      .findAllByType(ActionPanel.Submenu)
+      .find((item) => item.props.title === "Filter by Browser");
+  const spaceMenu = () =>
+    ui.renderer.root
+      .findAllByType(ActionPanel.Submenu)
+      .find((item) => item.props.title === "Filter by Space");
+  assert.deepEqual(
+    spaceMenu()!
+      .findAllByType(Action)
+      .map((action) => action.props.title),
+    ["All Spaces", "Space #2 · MSK"],
+  );
+  await act(async () => {
+    await browserMenu()!
+      .findAllByType(Action)
+      .find((action) => action.props.title === "Google Chrome")!
+      .props.onAction();
+  });
+  assert.equal(lastRequest.browserId, "chrome");
+  await act(async () => {
+    await spaceMenu()!
+      .findAllByType(Action)
+      .find((action) => action.props.title === "Space #2 · MSK")!
+      .props.onAction();
+  });
+  assert.deepEqual(lastRequest, {
+    text: "",
+    scope: "all",
+    browserId: undefined,
+    spaceId: 2,
+  });
+  assert.match(ui.list().props.searchBarPlaceholder, /Chrome \+ Space #2/);
+  await act(async () => {
+    await spaceMenu()!
+      .findAllByType(Action)
+      .find((action) => action.props.title === "All Spaces")!
+      .props.onAction();
+  });
+  assert.equal(lastRequest.spaceId, undefined);
 });
 
 test("同名 Profile 的结果可区分，隐身 URL 复制采用隐藏标记", async (t) => {

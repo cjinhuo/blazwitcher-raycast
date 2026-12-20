@@ -492,6 +492,10 @@ test("only confirmed Chrome profile tabs are filtered, including on retry; ego l
     "tab:4",
   ];
   assert.deepEqual(await ids(), expected);
+  assert.deepEqual(
+    service.listSpaces().map((entry) => [entry.spaceId, entry.spaceName]),
+    [[0, "Work"]],
+  );
   const privateRows = (await search(service)).filter((row) => row.incognito);
   assert.equal(privateRows.length, 2);
   assert.ok(privateRows.every((row) => !row.profile && !row.tabGroup));

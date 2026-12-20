@@ -156,6 +156,41 @@ for (const mode of ["chrome", "full-url"] as const) {
     }
   });
 
+  test(`${mode} keeps Chrome results with one selected ego lite Space`, async () => {
+    const entries = [
+      row("chrome-tab", "tab", chrome),
+      {
+        ...row("chrome-history", "history", chrome),
+        url: "https://example.com/history",
+      },
+      {
+        ...row("space-2", "tab", ego, ""),
+        spaceId: 2,
+        spaceName: "MSK",
+      },
+      {
+        ...row("space-3", "tab", ego, ""),
+        spaceId: 3,
+        spaceName: "Other",
+      },
+      row("ego-tab", "tab", ego),
+      row("ego-history", "history", ego),
+    ];
+    const index = new SearchIndex(entries, mode, options);
+    assert.deepEqual(
+      (await index.search("", "all", undefined, undefined, 2))
+        .map(({ entry }) => entry.id)
+        .sort(),
+      ["chrome-history", "chrome-tab", "space-2"],
+    );
+    assert.deepEqual(
+      (await index.search("", "space", undefined, undefined, 2)).map(
+        ({ entry }) => entry.id,
+      ),
+      ["space-2"],
+    );
+  });
+
   test(`${mode} resolves /s #id exactly among duplicate Space names without scanning history`, async () => {
     const spaces = [0, 4, 40].map((spaceId) => ({
       ...row(`space:${spaceId}`, "tab", ego, ""),

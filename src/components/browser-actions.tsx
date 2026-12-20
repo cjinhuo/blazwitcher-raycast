@@ -116,7 +116,7 @@ export function BrowserActions({
           {entry.spaceId !== undefined && !entry.tabId ? (
             <>
               <Action
-                title={`Show ${browserDefinition("egolite").name} (⌥S for Spaces)`}
+                title={`Show ${browserDefinition("egolite").name}, Then Press ⌥S to Choose This Space`}
                 icon={Icon.AppWindow}
                 onAction={() => executeSpace(false)}
               />

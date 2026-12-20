@@ -14,11 +14,12 @@ export function useBrowserSearch(
   query: string,
   scope: SearchScope,
   browserId?: BrowserId,
+  spaceId?: number,
 ) {
   const [snapshot, setSnapshot] = useState<DataSnapshot>();
   const [profileId, setProfileId] = useState<string>();
   const [page, setPage] = useState<
-    SearchPage & { dataEpoch?: number; browserId?: BrowserId }
+    SearchPage & { dataEpoch?: number; browserId?: BrowserId; spaceId?: number }
   >();
   const [error, setError] = useState<string>();
   const service = useMemo(
@@ -49,14 +50,16 @@ export function useBrowserSearch(
       query,
       scope,
       browserId,
+      spaceId,
       offset: 0,
     }),
-    [snapshot?.version, query, scope, browserId],
+    [snapshot?.version, query, scope, browserId, spaceId],
   );
   // 同一轮加载中，后到的来源不先清空列表。动作仍通过原版本和请求号重新校验。
   const dataEpoch = snapshot?.dataEpoch;
   const current =
     page?.browserId === browserId &&
+    page?.spaceId === spaceId &&
     (page?.version === request.version ||
       (dataEpoch !== undefined && page?.dataEpoch === dataEpoch && !error))
       ? page
@@ -81,7 +84,7 @@ export function useBrowserSearch(
       .search(request)
       .then((result) => {
         if (live && activeRequest.current === request.requestId)
-          setPage({ ...result, dataEpoch, browserId });
+          setPage({ ...result, dataEpoch, browserId, spaceId });
       })
       .catch((error: Error) => {
         if (
@@ -95,7 +98,7 @@ export function useBrowserSearch(
       live = false;
       activeRequest.current = undefined;
     };
-  }, [service, request, input, readyInput, dataEpoch, browserId]);
+  }, [service, request, input, readyInput, dataEpoch, browserId, spaceId]);
 
   const cancel = () => {
     activeRequest.current = undefined;
@@ -125,6 +128,7 @@ export function useBrowserSearch(
               ...next,
               dataEpoch: previous.dataEpoch,
               browserId,
+              spaceId,
               results: [...previous.results, ...next.results],
             }
           : previous,

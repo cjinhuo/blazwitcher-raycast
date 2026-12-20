@@ -140,7 +140,7 @@ export function BrowserSettings({
       {draft.egolite && (
         <Form.Description
           title="ego lite Spaces"
-          text="Search Space names and recent titles with the optional ego-browser CLI. To open a Space, show ego lite and press ⌥S. Only live tabs can be focused directly."
+          text="Search Space names and recent titles with the optional ego-browser CLI. Search ego lite Spaces has a configurable shortcut in Shortcut Settings. To choose a Space in ego lite, show it and press ⌥S. Only live tabs can be focused directly."
         />
       )}
       {error && <Form.Description title="Check Your Selection" text={error} />}

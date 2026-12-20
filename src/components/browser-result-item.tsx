@@ -18,6 +18,21 @@ export function compactLabel(text: string) {
     ? text
     : `${characters.slice(0, 8).join("")}…${characters.slice(-3).join("")}`;
 }
+
+export function spaceDisplayTitle(entry: BrowserEntry) {
+  if (entry.spaceId === undefined || entry.tabId)
+    return displayTitle(entry.title);
+  const name = entry.spaceName?.trim();
+  return name
+    ? `Space #${entry.spaceId} · ${displayTitle(name)}`
+    : `Space #${entry.spaceId}`;
+}
+
+export function spaceSubtitle(entry: BrowserEntry) {
+  const recent = entry.spaceRecentTitles?.map(displayTitle).join(" · ");
+  if (recent) return `Recent titles · ${recent}`;
+  return "No recent titles · Open ego lite and press ⌥S to choose this Space";
+}
 const tabGroupColors: Record<ChromeTabGroupColor, string> = {
   grey: "#9AA0A6",
   blue: "#1A73E8",
@@ -48,10 +63,7 @@ export function BrowserResultItem({
   actions: List.Item.Props["actions"];
 }) {
   const space = entry.spaceId !== undefined && !entry.tabId;
-  const subtitle = space
-    ? entry.spaceRecentTitles?.join(" · ") ||
-      "Press ⌥S in ego lite to open Spaces"
-    : entry.url;
+  const subtitle = space ? spaceSubtitle(entry) : entry.url;
   return (
     <List.Item
       id={entry.id}
@@ -62,7 +74,10 @@ export function BrowserResultItem({
             ? { source: favicon, fallback: icons[entry.source] }
             : icons[entry.source]
       }
-      title={{ value: displayTitle(entry.title), tooltip: entry.title }}
+      title={{
+        value: space ? spaceDisplayTitle(entry) : displayTitle(entry.title),
+        tooltip: space ? spaceDisplayTitle(entry) : entry.title,
+      }}
       subtitle={showDetail ? undefined : { value: subtitle, tooltip: subtitle }}
       accessories={
         showDetail

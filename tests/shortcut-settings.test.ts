@@ -187,10 +187,10 @@ test("Space 和浏览器筛选快捷键只在功能可用时显示，保留可�
     { spacesAvailable: true, browserFilterAvailable: true },
   );
   await multi.change("filterBrowser", "cmd+opt+f");
-  await multi.change("source.space", "cmd+opt+s");
+  await multi.change("source.space", "ctrl+shift+s");
   await multi.submit();
   assert.deepEqual(multi.saved, [
-    { filterBrowser: "cmd+opt+f", "source.space": "cmd+opt+s" },
+    { filterBrowser: "cmd+opt+f", "source.space": "ctrl+shift+s" },
   ]);
   const single = await mount(t, true, multi.saved[0]);
   assert.ok(
@@ -203,6 +203,6 @@ test("Space 和浏览器筛选快捷键只在功能可用时显示，保留可�
   await single.change("copy", "cmd+opt+f");
   await single.submit();
   assert.deepEqual(single.saved, [
-    { copy: "cmd+opt+f", "source.space": "cmd+opt+s" },
+    { copy: "cmd+opt+f", "source.space": "ctrl+shift+s" },
   ]);
 });

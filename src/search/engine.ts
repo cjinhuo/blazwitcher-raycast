@@ -184,10 +184,15 @@ export class SearchIndex {
     scope: SearchScope,
     cancelled: () => boolean = () => false,
     browserId?: BrowserId,
+    spaceId?: number,
   ): Promise<SearchResult[]> {
     if (this.enhanced)
-      return this.enhanced.search(query, scope, cancelled, browserId);
-    const { text: trimmedQuery, groups } = this.rows.select(scope, query);
+      return this.enhanced.search(query, scope, cancelled, browserId, spaceId);
+    const { text: trimmedQuery, groups } = this.rows.select(
+      scope,
+      query,
+      spaceId,
+    );
     const normalized = trimmedQuery.toLocaleLowerCase();
     let requiredLetters = 0;
     for (const char of normalized) {

@@ -36,6 +36,7 @@ export interface SearchRequest {
   query: string;
   scope: SearchScope;
   browserId?: BrowserId;
+  spaceId?: number;
   offset: number;
 }
 export interface SearchPage {
