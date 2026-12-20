@@ -2,7 +2,7 @@
 
 ## Current multi-browser set
 
-The README media was recorded on 2026-12-19 from the development extension at bd96bf9 plus the current working-tree UI fix. The Raycast window was captured without another app behind it. The search service and list components are the real extension code. The fixture data is synthetic and public-looking so no private browser titles, URLs, profile names, Space names, or clipboard content enter the repository.
+The README media was recorded on 2026-12-19 from the development extension at 9f8d376. The Raycast window was captured without another app behind it. The search service and list components are the real extension code. The fixture data is synthetic and public-looking so no private browser titles, URLs, profile names, Space names, or clipboard content enter the repository.
 
 The fixture contains three Chrome profiles named Work, Personal, and Lab, one ego lite profile named Studio, two Chrome tabs at the same /weekly URL, a Studio tab, four Spaces, bookmarks, and history. The examples keep that same data set throughout the English and Simplified Chinese README.
 
