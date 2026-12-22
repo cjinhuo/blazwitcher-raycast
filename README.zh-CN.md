@@ -76,7 +76,9 @@ npm run dev
 | 看到 **Design Review** 和 **Mobile layouts**，就是要找的设计稿。                         | 这里有 **Release notes** 和 **Rollout plan**，适合接着写发布说明。                    |
 
 - **查看标签**。输入 `/s` 或在右上角选 **ego lite Spaces**，可以同时看到标签和 Space 摘要。输入 `/s #4` 精确查看该空间，或在带标签数的摘要行按 <kbd>↵</kbd>。新开或关闭标签后可在 <kbd>⌘ K</kbd> 里执行 **Refresh Tabs and Spaces**。
-- **返回页面**。实时标签按 <kbd>↵</kbd> 直接切回。后台标签按 <kbd>↵</kbd> 唤起 ego lite，再按 <kbd>⌥ S</kbd> 选择原空间。<kbd>⌘ C</kbd> 复制标签网址，在有名称的摘要上复制空间名。
+- **返回页面**。选中标签按 <kbd>↵</kbd>。如果标签在后台，Raycast 会通过 ego lite 原生空间面板切到对应的 Space，再按标签 ID 激活原标签。<kbd>⌘ C</kbd> 复制标签网址，在有名称的摘要上复制空间名。
+
+跨空间跳转需要在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许 Raycast。若多个卡片的 Space 名称和 Profile 名称都相同，请在 ego lite 按 <kbd>⌥ S</kbd> 手动选中目标，再执行 **Refresh Tabs and Spaces**。找不到原标签时不会新开页面。
 
 扩展只读本次启动后的本地会话文件，用 [ego-browser](https://github.com/citrolabs/ego-lite/issues/843) 的清单关联 Space，不接管空间。后台快照可能稍有延迟。遇到同名、同标题且无法区分的空间，标签仍可在 `/s` 中搜索，指定编号时只显示能确认归属的记录。会话不可读时保留实时标签和 Space 摘要。网站图标来自对应浏览器和 Profile 的本地缓存，没有缓存时显示默认图标。
 

@@ -1,3 +1,5 @@
+import { egoSpaceFocus } from "./ego-focus";
+
 /** JXA 在 macOS 自动化层执行，不向网页注入 JavaScript。 */
 export const LIST_TABS_SCRIPT = String.raw`
 function run(argv) {
@@ -73,6 +75,7 @@ function tabIds(window) {
 
 export const FOCUS_TAB_SCRIPT = String.raw`
 ${tabIdsHelper}
+${egoSpaceFocus}
 function run(argv) {
   var raw = String(argv[0] || "");
   var target = raw;
@@ -88,6 +91,7 @@ function run(argv) {
     throw new Error("INVALID_TAB_ID");
   var chrome = Application(argv[1] || "com.google.Chrome");
   if (!chrome.running()) throw new Error("CHROME_NOT_RUNNING");
+  var isEgo = argv[1] === "com.citrolabs.ego.lite";
   for (var attempt = 0; attempt < 3; attempt++) {
     var windows = chrome.windows();
     var found = false;
@@ -105,10 +109,22 @@ function run(argv) {
         window.minimized = false;
         window.index = 1;
         chrome.activate();
-        if (String(window.activeTab.id()) === target) return target;
+        if (String(window.activeTab.id()) === target) {
+          if (isEgo && targetWindow) {
+            var front = chrome.windows()[0];
+            if (!front || String(front.id()) !== targetWindow || String(front.activeTab.id()) !== target)
+              throw new Error("EGO_SPACE_NOT_FOCUSED");
+          }
+          return target;
+        }
         break;
       }
       if (found) break;
+    }
+    if (!windowMatched && isEgo && attempt === 0) {
+      if (!parsed || !parsed.label || !parsed.profile) throw new Error("EGO_SPACE_UNAVAILABLE");
+      revealEgoSpace(chrome, argv[1], parsed);
+      continue;
     }
     if (!windowMatched) throw new Error("TARGET_WINDOW_NOT_FOUND");
     if (!found) throw new Error("TAB_NOT_FOUND");

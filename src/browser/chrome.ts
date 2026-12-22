@@ -142,7 +142,19 @@ export async function navigateTo(entry: BrowserEntry) {
     if (entry.windowId && !/^[1-9]\d*$/.test(entry.windowId))
       throw new Error("INVALID_TARGET");
     const target = entry.windowId
-      ? JSON.stringify({ tabId: entry.tabId, windowId: entry.windowId })
+      ? JSON.stringify({
+          tabId: entry.tabId,
+          windowId: entry.windowId,
+          ...(entry.browserId === "egolite" &&
+            !entry.incognito &&
+            entry.spaceId !== undefined &&
+            Number.isSafeInteger(entry.spaceId) &&
+            entry.spaceId >= 0 &&
+            entry.profile?.browserId === "egolite" && {
+              label: entry.spaceName || `Space ${entry.spaceId}`,
+              profile: entry.profile.name,
+            }),
+        })
       : entry.tabId;
     await runJxa(FOCUS_TAB_SCRIPT, target, entry.browserId ?? "chrome");
   } else {
@@ -172,6 +184,12 @@ export function describeError(
 
 function describeChromeError(error: unknown): string {
   const message = browserErrorMessage(error);
+  if (message.includes("EGO_ACCESSIBILITY_REQUIRED"))
+    return "Allow Raycast in System Settings → Privacy & Security → Accessibility to switch Spaces.";
+  if (message.includes("EGO_SPACE_UNAVAILABLE"))
+    return "Could not identify a unique Space. Press ⌥S in ego lite, then refresh Tabs and Spaces.";
+  if (message.includes("EGO_SPACE_NOT_FOCUSED"))
+    return "Could not confirm the target Space and tab. Refresh Tabs and Spaces and try again.";
   if (message.includes("CHROME_RESTART_REQUIRED"))
     return "Chrome's app files changed while it was running. Restart Chrome, then choose Recheck Tab Access.";
   if (message.includes("-1743"))

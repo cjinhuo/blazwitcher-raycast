@@ -66,6 +66,13 @@ const recheckToast = {
   message: undefined as string | undefined,
 };
 export const showToast = async () => recheckToast;
+let switched: BrowserEntry | undefined;
+export const navigateTo = async (entry: BrowserEntry) => {
+  switched = entry;
+};
+export const showEgoLite = async () => {};
+export const describeError = () => "Failed";
+export const openCapturedUrl = async () => {};
 const captures: string[] = [];
 export const captureChromeContext = async (browser: string) => {
   captures.push(browser);
@@ -153,6 +160,8 @@ before(async () => {
     resolve(specifier, context, nextResolve) {
       if (
         specifier === "@raycast/api" ||
+        (context.parentURL?.includes("/components/browser-actions") &&
+          specifier === "../browser/chrome") ||
         (context.parentURL?.includes("/components/search-browser") &&
           [
             "../browser/chrome",
@@ -685,7 +694,7 @@ test("保存 Profile 保留原生 List 和查询，重置临时筛选后来源�
   assert.equal(ui.list(), list);
 });
 
-test("Space summaries drill into tabs and a background tab offers a manual Space switch", async (t) => {
+test("Space summaries drill into tabs and Return on a background tab routes the exact tab to navigation", async (t) => {
   storedSelection = JSON.stringify({ chrome: "all", egolite: "all" });
   const space: BrowserEntry = {
     id: "egolite:space:3",
@@ -731,8 +740,10 @@ test("Space summaries drill into tabs and a background tab offers a manual Space
     source: "tab",
   });
   await ui.update();
-  assert.equal(ui.action("Switch to Tab"), undefined);
-  assert.ok(ui.action("Show ego lite, Then Press ⌥S for Space #3"));
+  await act(async () => ui.action("Switch to Tab")!.props.onAction());
+  assert.equal(switched, page.results[0].entry);
+  assert.equal(switched?.tabId, "30");
+  assert.equal(switched?.windowId, "3");
   assert.ok(ui.action("Copy URL"));
   assert.match(
     ui.renderer.root.findByType(List.Item).props.accessories.at(-1).text,

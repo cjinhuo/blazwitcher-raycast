@@ -148,8 +148,7 @@ function resultAccessories(
         profile?.name,
         `Space #${entry.spaceId}`,
         entry.spaceName,
-        entry.background &&
-          "Saved tab · Press ⌥S in ego lite to choose this Space",
+        entry.background && "Press Return to switch to this Space and tab",
       ]
         .filter(Boolean)
         .join(" · "),

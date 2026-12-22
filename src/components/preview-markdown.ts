@@ -67,7 +67,9 @@ export function resultDetailMarkdown(
       [`ego lite · Space #${entry.spaceId}`, ownership, pinned]
         .filter(Boolean)
         .join(" · "),
-      "Show ego lite, then press ⌥S to choose this Space.",
+      entry.spaceTabCount
+        ? "Press Return to browse the tabs in this Space."
+        : "Show ego lite, then press ⌥S to choose this Space.",
       ...((entry.spaceRecentTitles ?? []).length
         ? [
             "#### Recent Titles",
@@ -90,7 +92,7 @@ export function resultDetailMarkdown(
     entry.spaceId !== undefined ? `Space #${entry.spaceId}` : undefined,
     entry.spaceName,
     entry.background
-      ? "Background tab · Use ⌥S in ego lite to choose the Space"
+      ? "Background tab · Press Return to switch to this Space and tab"
       : undefined,
     entry.tabGroup?.title,
     entry.incognito ? "Incognito" : undefined,
