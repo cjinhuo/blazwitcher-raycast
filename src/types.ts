@@ -35,6 +35,11 @@ export interface BrowserEntry {
   browserId?: BrowserId;
   spaceId?: number;
   spaceName?: string;
+  spaceProfileId?: string;
+  spaceTabCount?: number;
+  /** Present only for windows marked as Spaces in this ego lite session. */
+  egoWindowName?: string;
+  background?: boolean;
   spacePinned?: boolean;
   spaceOwnership?: "user" | "agent" | "agentDelegatedToUser";
   spaceRecentTitles?: string[];

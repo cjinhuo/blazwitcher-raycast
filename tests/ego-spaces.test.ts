@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { readSpaces } from "../src/browser/ego-spaces";
+import { linkSpaceTabs, readSpaces } from "../src/browser/ego-spaces";
 
 const cli = path.join(homedir(), ".local/bin/ego-browser");
 const pgrep = "/usr/bin/pgrep";
@@ -54,6 +54,7 @@ test("Space discovery uses only the read-only list and preserves independent ide
     id: "space:1",
     spaceId: 1,
     spaceName: "Work",
+    spaceProfileId: "Default",
     spacePinned: true,
     spaceOwnership: "user",
     spaceRecentTitles: [title],
@@ -126,4 +127,65 @@ test("a failed CLI or invalid payload cannot leak browser output in warnings", a
     assert.equal(warnings.length, 1);
     assert.doesNotMatch(warnings[0], /private title/);
   }
+});
+
+test("Space links use profile, exact names and complete repeated samples without guessing between identical windows", () => {
+  const profile = { id: "Default", name: "Work", path: "/test" };
+  const tab = (windowId: string, id: string, title: string, name = "") => ({
+    id,
+    windowId,
+    tabId: id,
+    title,
+    egoWindowName: name,
+    browserId: "egolite" as const,
+    profile,
+    source: "tab" as const,
+    url: "https://www.example.org/page",
+  });
+  const space = (id: number, name: string, ...titles: string[]) => ({
+    id: String(id),
+    spaceId: id,
+    spaceProfileId: "Default",
+    spaceName: name,
+    spaceRecentTitles: titles,
+    title: name,
+    url: "",
+    source: "tab" as const,
+    browserId: "egolite" as const,
+  });
+  const tabs = [
+    tab("1", "7", "https://www.example.org/page"),
+    tab("1", "9", "Common"),
+    tab("2", "11", "Common"),
+    tab("2", "12", "Common"),
+    tab("3", "15", "Updated", "Design"),
+  ];
+  const spaces = [
+    space(42, "", "Common", "Common"),
+    space(0, "", "Common", "example.org/page"),
+    space(7, "Design", "Earlier"),
+  ];
+  const linked = linkSpaceTabs(tabs, spaces);
+  assert.deepEqual(
+    linked.tabs.map((t) => t.spaceId),
+    [0, 0, 42, 42, 7],
+  );
+  assert.deepEqual(
+    linked.spaces.map((s) => s.spaceTabCount),
+    [2, 2, 1],
+  );
+  assert.deepEqual(linkSpaceTabs(tabs, [space(0, "", "Common")]).tabs, tabs);
+  assert.deepEqual(
+    linkSpaceTabs(tabs, [spaces[0], space(1, "", "Common", "Common")]).tabs,
+    tabs,
+  );
+  assert.deepEqual(
+    linkSpaceTabs(tabs, [{ ...spaces[2], spaceProfileId: "Profile 1" }]).tabs,
+    tabs,
+  );
+  assert.deepEqual(
+    linkSpaceTabs(tabs, [space(5, "", "Common", "Missing")]).tabs,
+    tabs,
+  );
+  assert.deepEqual(linkSpaceTabs(tabs, []).tabs, tabs);
 });

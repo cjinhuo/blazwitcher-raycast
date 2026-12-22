@@ -87,6 +87,11 @@ export function resultDetailMarkdown(
     entry.browserId && entry.profile && entry.profile.name !== entry.profile.id
       ? `${entry.profile.name} (${entry.profile.id})`
       : entry.profile?.name,
+    entry.spaceId !== undefined ? `Space #${entry.spaceId}` : undefined,
+    entry.spaceName,
+    entry.background
+      ? "Background tab · Use ⌥S in ego lite to choose the Space"
+      : undefined,
     entry.tabGroup?.title,
     entry.incognito ? "Incognito" : undefined,
     entry.active ? "Active tab in its window" : undefined,

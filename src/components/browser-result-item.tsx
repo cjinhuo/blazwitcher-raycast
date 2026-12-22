@@ -28,8 +28,16 @@ export function spaceDisplayTitle(entry: BrowserEntry) {
     : `Space #${entry.spaceId}`;
 }
 
+export function tabCountLabel(count: number) {
+  return count === 1 ? "1 tab" : `${count} tabs`;
+}
+
 export function spaceSubtitle(entry: BrowserEntry) {
   const recent = entry.spaceRecentTitles?.map(displayTitle).join(" · ");
+  if (entry.spaceTabCount !== undefined)
+    return [tabCountLabel(entry.spaceTabCount), recent]
+      .filter(Boolean)
+      .join(" · ");
   if (recent) return `Recent titles · ${recent}`;
   return "No recent titles · Open ego lite and press ⌥S to choose this Space";
 }
@@ -126,6 +134,28 @@ function resultAccessories(
       ? `${compactLabel(profile.name)} (${profile.id})`
       : profile && compactLabel(profile.name);
   const space = entry.spaceId !== undefined && !entry.tabId;
+  if (entry.tabId && entry.spaceId !== undefined) {
+    const label = [
+      `Space #${entry.spaceId}`,
+      entry.spaceName && compactLabel(entry.spaceName),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    accessories.push({
+      text: `ego lite · ${label} · ${entry.background ? "Background" : "Tab"}`,
+      tooltip: [
+        browser,
+        profile?.name,
+        `Space #${entry.spaceId}`,
+        entry.spaceName,
+        entry.background &&
+          "Saved tab · Press ⌥S in ego lite to choose this Space",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    });
+    return accessories;
+  }
   if (space && entry.spacePinned)
     accessories.push({ icon: Icon.Pin, tooltip: "Pinned Space" });
   accessories.push({
@@ -133,11 +163,17 @@ function resultAccessories(
       ? `ego lite · Space #${entry.spaceId}`
       : compactSource
         ? sourceNames[entry.source]
-        : [browser, profileLabel, sourceNames[entry.source]]
+        : [
+            browser,
+            profileLabel,
+            entry.background ? "Background" : sourceNames[entry.source],
+          ]
             .filter(Boolean)
             .join(" · "),
     tooltip: space
-      ? "Recent titles only. Use ⌥S in ego lite to open this Space."
+      ? entry.spaceTabCount
+        ? "Press Return to browse the tabs in this Space."
+        : "Recent titles only. Use ⌥S in ego lite to open this Space."
       : profile
         ? `${browser} · ${profile.name} (${profile.id})`
         : `${browser} · Profile unknown`,

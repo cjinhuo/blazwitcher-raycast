@@ -104,7 +104,7 @@ test("优先接近 32px 的图标，相同内容复用临时文件", () =>
     assert.equal(icons.get(value.id), icons.get("history:2"));
   }));
 
-test("标签、无痕、特殊协议和缺少配置不读取本地图标", () =>
+test("无痕、特殊协议、缺失或不匹配的配置不读取本地图标", () =>
   fixture(async ([profile], adapter) => {
     const db = database(profile);
     add(db, "https://example.com/page");
@@ -112,7 +112,8 @@ test("标签、无痕、特殊协议和缺少配置不读取本地图标", () =>
     const value = entry(profile);
     const icons = await adapter.getIcons(
       [
-        { ...value, source: "tab", tabId: "1" },
+        { ...value, source: "tab", tabId: "1", incognito: true },
+        { ...value, source: "tab", tabId: "1", browserId: "egolite" },
         { ...value, incognito: true },
         { ...value, url: "chrome://settings" },
         { ...value, profile: undefined },
@@ -197,4 +198,33 @@ test("读取与退出清理串行执行，不遗留迟到的临时文件", () =>
     const filename = (await pending).get(value.id)!;
     await disposing;
     await assert.rejects(stat(filename), { code: "ENOENT" });
+  }));
+
+test("同网址和标签 ID 的 Chrome 和后台 ego lite 标签按所属 Profile 取图标", () =>
+  fixture(async ([a, b], adapter) => {
+    const value = {
+      ...entry(a),
+      source: "tab" as const,
+      tabId: "9",
+      id: "tab:9",
+    };
+    const ego = {
+      ...value,
+      browserId: "egolite" as const,
+      profile: { ...b, browserId: "egolite" as const },
+      id: "egolite:tab:9",
+      background: true,
+    };
+    for (const tab of [value, ego]) {
+      const db = database(tab.profile!);
+      add(db, tab.url, 1, Buffer.concat([png, Buffer.from(tab.id)]));
+      db.close();
+    }
+    const icons = await adapter.getIcons([value, ego], 1);
+    assert.equal(icons.size, 2);
+    for (const tab of [value, ego])
+      assert.deepEqual(
+        await readFile(icons.get(tab.id)!),
+        Buffer.concat([png, Buffer.from(tab.id)]),
+      );
   }));

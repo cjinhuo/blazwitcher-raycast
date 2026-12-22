@@ -55,8 +55,13 @@ export async function readTabs(
   const { running, tabs, startedAt } = JSON.parse(
     await runJxa(LIST_TABS_SCRIPT, String(includeIncognito), browserId),
   ) as { running: boolean; tabs: BrowserEntry[]; startedAt?: number };
-  const live = tabs.map((tab) => ({ ...tab, browserId }));
-  if (!running || !live.length || !startedAt) return { running, tabs: live };
+  const live = tabs.map((tab) => ({
+    ...tab,
+    browserId,
+    ...(browserId === "egolite" && !tab.title?.trim() && { title: tab.url }),
+  }));
+  if (!running || (!live.length && browserId !== "egolite") || !startedAt)
+    return { running, tabs: live };
   return {
     running,
     tabs: await enrichSessionTabs(

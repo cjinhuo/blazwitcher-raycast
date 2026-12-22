@@ -1,5 +1,5 @@
 import { readTabs, describeError } from "./chrome";
-import { readSpaces } from "./ego-spaces";
+import { linkSpaceTabs, readSpaces } from "./ego-spaces";
 import { discoverProfiles } from "./profiles";
 import { browserDefinition, browserIds } from "./registry";
 import { readBookmarks } from "./bookmarks";
@@ -220,10 +220,11 @@ export class BrowserService {
   }
 
   listSpaces(): BrowserEntry[] {
-    return (
-      this.browsers
-        .find(({ id }) => id === "egolite")
-        ?.space.entries.map((entry) => entry) ?? []
+    return this.entries.tab.filter(
+      (entry) =>
+        entry.browserId === "egolite" &&
+        entry.spaceId !== undefined &&
+        !entry.tabId,
     );
   }
 
@@ -251,11 +252,17 @@ export class BrowserService {
     if (!this.pending.size && !invalidate) return;
     let indexChanged = invalidate;
     for (const source of this.pending) {
-      const slots = this.browsers.flatMap((browser) =>
-        source === "tab" && browser.id === "egolite"
-          ? [browser.tab, browser.space]
-          : [browser[source]],
-      );
+      const slots = this.browsers.flatMap((browser) => {
+        if (source !== "tab" || browser.id !== "egolite")
+          return [browser[source]];
+        const { tab, space } = browser;
+        if (tab.loading || space.loading) return [tab, space];
+        const linked = linkSpaceTabs(tab.entries, space.entries);
+        return [
+          { ...tab, entries: linked.tabs },
+          { ...space, entries: linked.spaces },
+        ];
+      });
       const groups = slots
         .flatMap((slot) => [slot.entries, ...(slot.previews?.values() ?? [])])
         .filter((rows) => rows.length);

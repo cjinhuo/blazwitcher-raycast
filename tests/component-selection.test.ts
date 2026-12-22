@@ -684,3 +684,68 @@ test("保存 Profile 保留原生 List 和查询，重置临时筛选后来源�
   assert.equal(ui.list().props.searchText, "launch");
   assert.equal(ui.list(), list);
 });
+
+test("Space summaries drill into tabs and a background tab offers a manual Space switch", async (t) => {
+  storedSelection = JSON.stringify({ chrome: "all", egolite: "all" });
+  const space: BrowserEntry = {
+    id: "egolite:space:3",
+    browserId: "egolite",
+    source: "tab",
+    url: "",
+    title: "Project",
+    spaceName: "Project",
+    spaceId: 3,
+    spaceTabCount: 2,
+  };
+  listedSpaces = [space];
+  t.after(() => {
+    storedSelection = undefined;
+    listedSpaces = [];
+  });
+  const ui = await mount(t);
+  page = results([space.id]);
+  page.results[0].entry = space;
+  await ui.update();
+  assert.equal(
+    ui.renderer.root.findByType(List.Item).props.subtitle.value,
+    "2 tabs",
+  );
+  await act(async () =>
+    ui.action("Search Tabs in This Space")!.props.onAction(),
+  );
+  assert.deepEqual(lastRequest, {
+    scope: "space",
+    spaceId: 3,
+    text: "",
+    browserId: undefined,
+  });
+  assert.doesNotMatch(ui.list().props.searchBarPlaceholder, /Chrome/);
+  page = results(["egolite:tab:30"]);
+  Object.assign(page.results[0].entry, {
+    tabId: "30",
+    windowId: "3",
+    spaceId: 3,
+    spaceName: "Project",
+    browserId: "egolite",
+    background: true,
+    source: "tab",
+  });
+  await ui.update();
+  assert.equal(ui.action("Switch to Tab"), undefined);
+  assert.ok(ui.action("Show ego lite, Then Press ⌥S for Space #3"));
+  assert.ok(ui.action("Copy URL"));
+  assert.match(
+    ui.renderer.root.findByType(List.Item).props.accessories.at(-1).text,
+    /Space #3 · Project · Background/,
+  );
+  await act(async () =>
+    ui.action("Space #3 · Project · 2 tabs")!.props.onAction(),
+  );
+  assert.deepEqual(lastRequest, {
+    scope: "all",
+    spaceId: 3,
+    text: "",
+    browserId: undefined,
+  });
+  assert.match(ui.list().props.searchBarPlaceholder, /Chrome \+ Space #3/);
+});

@@ -41,6 +41,7 @@ export function BrowserActions({
   shortcuts,
   scope,
   selectScope,
+  browseSpace,
   previewActions,
   spacesAvailable = false,
   browserFilterAvailable = false,
@@ -53,6 +54,7 @@ export function BrowserActions({
   shortcuts: ReturnType<typeof useShortcuts>;
   scope: SearchScope;
   selectScope: (scope: SearchScope) => void;
+  browseSpace: (spaceId: number) => void;
   spacesAvailable?: boolean;
   browserFilterAvailable?: boolean;
   previewActions?: ActionPanel.Section.Props["children"];
@@ -62,8 +64,20 @@ export function BrowserActions({
   const executeSpace = async (copy: boolean) => {
     try {
       const space = resolve();
-      if (space.browserId !== "egolite" || space.spaceId === undefined)
+      if (
+        space.browserId !== "egolite" ||
+        (space.spaceId === undefined && !space.background)
+      )
         throw new Error("INVALID_TARGET");
+      if (
+        !copy &&
+        !space.tabId &&
+        space.spaceTabCount &&
+        space.spaceId !== undefined
+      ) {
+        browseSpace(space.spaceId);
+        return;
+      }
       if (copy && space.spaceName) {
         await Clipboard.copy(space.spaceName);
         await showToast({
@@ -116,7 +130,11 @@ export function BrowserActions({
           {entry.spaceId !== undefined && !entry.tabId ? (
             <>
               <Action
-                title={`Show ${browserDefinition("egolite").name}, Then Press ⌥S to Choose This Space`}
+                title={
+                  entry.spaceTabCount
+                    ? "Search Tabs in This Space"
+                    : `Show ${browserDefinition("egolite").name}, Then Press ⌥S to Choose This Space`
+                }
                 icon={Icon.AppWindow}
                 onAction={() => executeSpace(false)}
               />
@@ -133,10 +151,18 @@ export function BrowserActions({
             resultActions(entry.source, entry.browserId).map((action) => (
               <Action
                 key={action.id}
-                title={action.title}
+                title={
+                  entry.background && action.kind === "open"
+                    ? `Show ego lite, Then Press ⌥S${entry.spaceId !== undefined ? ` for Space #${entry.spaceId}` : ""}`
+                    : action.title
+                }
                 icon={icons[action.kind]}
                 shortcut={raycastShortcut(shortcuts.bindings[action.id])}
-                onAction={() => execute(action.kind)}
+                onAction={() =>
+                  entry.background && action.kind === "open"
+                    ? executeSpace(false)
+                    : execute(action.kind)
+                }
               />
             ))
           )}

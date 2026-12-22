@@ -190,3 +190,116 @@ test("an oversized latest session never falls back to older metadata or blocks o
   assert.equal(enriched[0], tabs[0]);
   assert.equal(enriched[1].profile, current);
 });
+
+function ints(...numbers: number[]) {
+  const bytes = Buffer.alloc(numbers.length * 4);
+  numbers.forEach((n, i) => bytes.writeInt32LE(n, i * 4));
+  return bytes;
+}
+function field(value: string, wide = false) {
+  const bytes = Buffer.from(value, wide ? "utf16le" : "utf8");
+  return Buffer.concat([
+    ints(wide ? value.length : bytes.length),
+    bytes,
+    Buffer.alloc((4 - (bytes.length % 4)) % 4),
+  ]);
+}
+function pickle(cmd: number, ...fields: Buffer[]) {
+  const data = Buffer.concat(fields);
+  return command(cmd, Buffer.concat([ints(data.length), data]));
+}
+function spaceWindow(id: number) {
+  return Buffer.concat([
+    pickle(31, ints(id), field("项目")),
+    pickle(34, ints(id), field("ego.space.created_time"), field("123456")),
+  ]);
+}
+function navigation(id: number, index: number, title: string) {
+  return pickle(
+    6,
+    ints(id, index),
+    field("https://example.org/" + id),
+    field(title, true),
+  );
+}
+
+test("ego lite restores only the selected navigation of marked background windows and respects moves, closes and live IDs", async (t) => {
+  const snapshot = session(
+    spaceWindow(1),
+    spaceWindow(2),
+    spaceWindow(3),
+    move(1, 10),
+    navigation(10, 0, "Old title"),
+    command(7, ints(10, 0)),
+    move(1, 11),
+    navigation(11, 0, "Already closed in visible window"),
+    command(7, ints(11, 0)),
+    move(2, 20),
+    navigation(20, 0, "Back"),
+    navigation(20, 1, "文档 📄"),
+    navigation(20, 2, "Forward"),
+    command(7, ints(20, 1)),
+    command(24, ints(20, 0, 1)),
+    group(20, "Design"),
+    move(2, 21),
+    navigation(21, 0, "Closed tab"),
+    command(7, ints(21, 0)),
+    close("tab", 21),
+    move(3, 30),
+    navigation(30, 0, "Closed window"),
+    command(7, ints(30, 0)),
+    close("window", 3),
+    move(4, 40),
+    navigation(40, 0, "Not a Space"),
+    command(7, ints(40, 0)),
+    move(2, 22),
+    navigation(22, 0, ""),
+    command(7, ints(22, 0)),
+    command(2, ints(22, 0)),
+    command(2, ints(20, 1)),
+    move(2, 23),
+    navigation(23, 0, "Moved to visible window"),
+    command(7, ints(23, 0)),
+    move(1, 23),
+    move(2, 24),
+    navigation(24, 0, "Moved before flush"),
+    command(7, ints(24, 0)),
+    move(2, 25),
+    navigation(25, 0, "No selected navigation"),
+    move(2, 26),
+    pickle(6, ints(26, 0, 99999)),
+    command(7, ints(26, 0)),
+  );
+  const chrome = await profile(t, "Default", snapshot);
+  const ego = { ...chrome, browserId: "egolite" as const };
+  const live = [10, 24, 35].map((id) => ({
+    ...tab(1, id),
+    browserId: "egolite" as const,
+  }));
+  const rows = await enrichSessionTabs(live, [ego], 1);
+  assert.deepEqual(
+    rows.map((r) => r.tabId),
+    ["10", "24", "35", "22", "20"],
+  );
+  assert.equal(rows[0].title, "Same");
+  assert.equal(rows[0].egoWindowName, "项目");
+  assert.equal(rows[2].egoWindowName, "项目");
+  assert.equal(rows[2].profile, ego);
+  assert.equal(rows[3].title, rows[3].url);
+  assert.equal(rows[4].title, "文档 📄");
+  assert.equal(rows[4].tabGroup?.title, "Design");
+  assert.equal(rows[4].background, true);
+  assert.equal(rows[4].profile, ego);
+  assert.deepEqual(await enrichSessionTabs(live, [ego], 100001), live);
+  assert.deepEqual(await enrichSessionTabs(live, [chrome], 1), live);
+  const broken = await profile(
+    t,
+    "Default",
+    snapshot,
+    Buffer.concat([snapshot, Buffer.of(0)]),
+  );
+  assert.deepEqual(
+    await enrichSessionTabs(live, [{ ...broken, browserId: "egolite" }], 1),
+    live,
+  );
+});

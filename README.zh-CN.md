@@ -30,7 +30,7 @@
 
 这个筛选只在本次命令中生效。选 **All Selected Browsers** 即可恢复合并列表，搜索词会保留。
 
-如果想同时看 Chrome 和 ego lite 的某个 Space，按 <kbd>⌘ K</kbd> → **Filter by Space**，选择例如 **Space #2 · Design Studio**。列表会保留全部 Chrome 结果，并保留所选 Space 的元数据行和近期标题。ego lite 公开接口目前不能把后台 Space 的实时标签、书签或历史可靠关联到 Space，因此这些记录不会被错误归入所选 Space。选择 Space 后，浏览器筛选会回到 **All Selected Browsers**。选择 **Google Chrome** 会清除 Space 筛选。
+要同时查 Chrome 和一个 ego lite Space，按 <kbd>⌘ K</kbd> → **Filter by Space**，选择例如 **Space #2 · Design Studio**。列表保留 Chrome 的匹配结果，以及所选 Space 的前后台标签和摘要。书签和历史按 Profile 归属，选中 Space 时会隐藏 ego lite 的这两类结果。选择 **All Spaces** 清除限制。
 
 ## 启用双浏览器
 
@@ -66,7 +66,7 @@ npm run dev
 
 保持 ego lite 运行，将 [ego-browser](https://github.com/citrolabs/ego-lite) 安装在 `~/.local/bin/ego-browser`，或确保 Raycast 的 `PATH` 能找到它。只搜标签、书签和历史时可以跳过这一步。
 
-**只记得周报标题？** 输入 `/s xmzb`。即使 Space 名称里没有「项目周报」，近期标签标题也能命中。按 <kbd>⌘ D</kbd> 展开详情，用 <kbd>↑</kbd> <kbd>↓</kbd> 对照两边的线索。
+**只记得周报标题？** 输入 `/s xmzb`。Raycast 会搜索前台和后台的标签，也会匹配 Space 名称和近期标题。每个已关联的标签右侧都有 Space 编号，后台标签标为 **Background**。
 
 ![从 /s 的四个 Space 中用 xmzb 找到两个，对比近期标题，再用 /s #4 精确定位](media/find-spaces.gif)
 
@@ -75,10 +75,10 @@ npm run dev
 | ![用户控制且已固定的 Design Studio，近期标题包含 Design Review](media/space-preview.png) | ![由 Agent 控制的 Product Launch，近期标题包含 Release notes](media/space-launch.png) |
 | 看到 **Design Review** 和 **Mobile layouts**，就是要找的设计稿。                         | 这里有 **Release notes** 和 **Rollout plan**，适合接着写发布说明。                    |
 
-- **记得编号**就输入 `/s #4`。只想看列表时输入 `/s`。刚换过页面，可在 <kbd>⌘ K</kbd> 里运行 **Refresh Tabs and Spaces**。
-- **返回页面**时，实时标签按 <kbd>↵</kbd> 直接切回。Space 行按 <kbd>↵</kbd> 会把 ego lite 带到前台，再按 <kbd>⌥ S</kbd>，在网格里选中目标并用 **Open Space** 打开。<kbd>⌘ C</kbd> 可以复制有名称的 Space 名称。
+- **查看标签**。输入 `/s` 或在右上角选 **ego lite Spaces**，可以同时看到标签和 Space 摘要。输入 `/s #4` 精确查看该空间，或在带标签数的摘要行按 <kbd>↵</kbd>。新开或关闭标签后可在 <kbd>⌘ K</kbd> 里执行 **Refresh Tabs and Spaces**。
+- **返回页面**。实时标签按 <kbd>↵</kbd> 直接切回。后台标签按 <kbd>↵</kbd> 唤起 ego lite，再按 <kbd>⌥ S</kbd> 选择原空间。<kbd>⌘ C</kbd> 复制标签网址，在有名称的摘要上复制空间名。
 
-[Space 接口](https://github.com/citrolabs/ego-lite/issues/843)提供近期标题，无法直接激活任意后台 Space。Blazwitcher 仅读取列表，不会接管 Space。
+扩展只读本次启动后的本地会话文件，用 [ego-browser](https://github.com/citrolabs/ego-lite/issues/843) 的清单关联 Space，不接管空间。后台快照可能稍有延迟。遇到同名、同标题且无法区分的空间，标签仍可在 `/s` 中搜索，指定编号时只显示能确认归属的记录。会话不可读时保留实时标签和 Space 摘要。网站图标来自对应浏览器和 Profile 的本地缓存，没有缓存时显示默认图标。
 
 ## 用同一个词查标签、书签和历史
 
@@ -117,7 +117,7 @@ npm run dev
 
 | 字段                       | 示例输入    | 效果                                                          |
 | :------------------------- | :---------- | :------------------------------------------------------------ |
-| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> 保留 `xmzb`，只显示两个 Space                |
+| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> 保留 `xmzb`，搜索 Space 及其标签             |
 | **Filter by Browser**      | 可选动作    | <kbd>⌘ K</kbd> → **Filter by Browser** 临时缩小范围           |
 | **Filter by Space**        | 仅动作菜单  | <kbd>⌘ K</kbd> → **Filter by Space** 保留 Chrome 和一个 Space |
 
@@ -173,6 +173,6 @@ npm run dev
 
 ## 开发与验证
 
-`npm run check` 执行构建、类型检查、测试和代码检查。`npm run test:local` 检查本地文件和索引，`npm run test:live` 检查运行中的浏览器，`npm run test:spaces` 核对两种搜索模式中的 Space 编号、近期标题和控制状态。真机检查可能触发 macOS 自动化授权。
+`npm run check` 执行构建、类型检查、测试和代码检查。`npm run test:local` 检查本地文件和索引，`npm run test:live` 检查运行中的浏览器，`npm run test:spaces` 核对真实标签、图标、两种搜索模式下的组合筛选和 Space 控制状态。真机检查可能触发 macOS 自动化授权。
 
 [开发指南](CONTRIBUTING.md) · [验证记录](docs/验证记录.md) · [演示素材](docs/media-guide.md) · [更新日志](CHANGELOG.md) · [浏览器版](https://github.com/cjinhuo/blazwitcher) · [搜索引擎](https://github.com/cjinhuo/text-search-engine) · [MIT](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

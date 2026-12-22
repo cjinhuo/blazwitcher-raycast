@@ -33,6 +33,7 @@ import {
   BrowserResultItem,
   compactLabel,
   spaceDisplayTitle,
+  tabCountLabel,
 } from "./browser-result-item";
 import { raycastShortcut } from "../shortcuts";
 import { parseQuery, switchScope } from "../search/query";
@@ -302,7 +303,13 @@ function BrowserSearch({
     }
   };
   const selectSpace = (next?: number) => {
-    if (next === spaceId) return;
+    if (next === spaceId && (query.scope !== "space" || next === undefined))
+      return;
+    if (next !== undefined && query.scope === "space")
+      setSearch({
+        input: /^#\d+$/.test(query.text) ? "" : query.text,
+        scope: "all",
+      });
     state.cancel();
     setSelectedId(undefined);
     if (next !== undefined && browserId !== undefined) setBrowserId(undefined);
@@ -377,7 +384,11 @@ function BrowserSearch({
           {availableSpaces.map((space) => (
             <Action
               key={space.id}
-              title={spaceDisplayTitle(space)}
+              title={
+                space.spaceTabCount
+                  ? `${spaceDisplayTitle(space)} · ${tabCountLabel(space.spaceTabCount)}`
+                  : spaceDisplayTitle(space)
+              }
               icon={space.spaceId === spaceId ? Icon.Checkmark : Icon.Layers}
               onAction={() => selectSpace(space.spaceId)}
             />
@@ -460,6 +471,13 @@ function BrowserSearch({
         shortcuts={shortcuts}
         scope={query.scope}
         selectScope={selectScope}
+        browseSpace={(id) => {
+          state.cancel();
+          setSelectedId(undefined);
+          setBrowserId(undefined);
+          setSpaceId(id);
+          setSearch({ input: "", scope: "space" });
+        }}
         spacesAvailable={spaces}
         browserFilterAvailable={multipleBrowsers}
         recheckTabs={
@@ -494,15 +512,22 @@ function BrowserSearch({
     );
   };
   const activeId = activeEntry?.id;
+  const exactSpace = query.scope === "space" && /^#\d+$/.test(query.text);
   const sections = page
     ? createResultSections(
         page.results,
-        query.text,
+        exactSpace ? "" : query.text,
         options.topSuggestionsCount,
       )
     : [];
+  const spaceTabs =
+    query.scope === "space" && page && page.results.length === page.total
+      ? page.results.filter(({ entry }) => entry.tabId).length
+      : undefined;
   const resultSummary = page
-    ? `${page.total.toLocaleString("en-US")} ${page.total === 1 ? "result" : "results"}${cached ? " · Cached preview" : ""}`
+    ? spaceTabs !== undefined
+      ? `${tabCountLabel(spaceTabs)} · ${page.total - spaceTabs} ${page.total - spaceTabs === 1 ? "Space" : "Spaces"}`
+      : `${page.total.toLocaleString("en-US")} ${page.total === 1 ? "result" : "results"}${cached ? " · Cached preview" : ""}`
     : "Searching…";
   return (
     <List
@@ -517,7 +542,7 @@ function BrowserSearch({
       onSelectionChange={setSelectedId}
       searchBarPlaceholder={
         selectedSpace
-          ? `Search Chrome + ${spaceDisplayTitle(selectedSpace)}…`
+          ? `Search ${browsers?.chrome && browserId !== "egolite" && query.scope !== "space" ? "Chrome + " : ""}${spaceDisplayTitle(selectedSpace)}…`
           : browserName
             ? `Search ${browserName}…`
             : browsers?.egolite
@@ -611,9 +636,9 @@ function BrowserSearch({
         }
         description={
           spaceId !== undefined
-            ? "Try another keyword or choose All Spaces from ⌘K. Chrome results remain available with the selected Space."
+            ? "Try another keyword or choose Filter by Space → All Spaces from ⌘K."
             : query.scope === "space"
-              ? "Try a name, a recent title, or /s #4. Space search needs ego-browser and a running ego lite."
+              ? "Try a tab title, a Space name, or /s #4. Space search needs ego-browser and a running ego lite."
               : browserName
                 ? "Press ⌘K → Filter by Browser → All Selected Browsers to search both browsers."
                 : "Try Pinyin or a URL. Press ⌘K to choose Browsers and Profiles."
