@@ -76,7 +76,9 @@ Keep ego lite running and install [ego-browser](https://github.com/citrolabs/ego
 | **Design Review** and **Mobile layouts** point to the design work.                                        | **Release notes** and **Rollout plan** point to the launch announcement.                           |
 
 - **Browse the tabs.** Use `/s` or choose **ego lite Spaces** at the top right to see tabs and Space summaries. Type `/s #4` or press <kbd>↵</kbd> on a summary with a tab count to see one Space. Run **Refresh Tabs and Spaces** from <kbd>⌘ K</kbd> after opening or closing tabs.
-- **Return to a page.** Press <kbd>↵</kbd> on a live tab to switch to it. On a background tab this brings ego lite forward. Press <kbd>⌥ S</kbd> there to choose the original Space. <kbd>⌘ C</kbd> copies the URL on a tab or the name on a named Space summary.
+- **Return to a page.** Press <kbd>↵</kbd> on a tab to switch to it. For a background tab, Raycast uses the native ego lite Space picker, waits for the original window and activates the saved tab by ID. <kbd>⌘ C</kbd> copies the URL on a tab or the name on a named Space summary.
+
+Switching Spaces needs **System Settings → Privacy & Security → Accessibility → Raycast**. If multiple cards share the same Space and profile names, choose the Space manually with <kbd>⌥ S</kbd> and run **Refresh Tabs and Spaces**. A missing tab never triggers a fresh navigation.
 
 Blazwitcher reads the current local session and the [Space list](https://github.com/citrolabs/ego-lite/issues/843) without taking control. Background snapshots may lag. Tabs from indistinguishable Spaces remain searchable in `/s` but stay out of numbered filters. If session data is unavailable, live tabs and Space summaries still work. Site icons come from the matching browser profile’s cache. Missing icons use a generic fallback.
 

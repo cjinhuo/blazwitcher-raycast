@@ -66,15 +66,11 @@ export function BrowserActions({
       const space = resolve();
       if (
         space.browserId !== "egolite" ||
-        (space.spaceId === undefined && !space.background)
+        space.spaceId === undefined ||
+        space.tabId
       )
         throw new Error("INVALID_TARGET");
-      if (
-        !copy &&
-        !space.tabId &&
-        space.spaceTabCount &&
-        space.spaceId !== undefined
-      ) {
+      if (!copy && space.spaceTabCount) {
         browseSpace(space.spaceId);
         return;
       }
@@ -151,18 +147,10 @@ export function BrowserActions({
             resultActions(entry.source, entry.browserId).map((action) => (
               <Action
                 key={action.id}
-                title={
-                  entry.background && action.kind === "open"
-                    ? `Show ego lite, Then Press ⌥S${entry.spaceId !== undefined ? ` for Space #${entry.spaceId}` : ""}`
-                    : action.title
-                }
+                title={action.title}
                 icon={icons[action.kind]}
                 shortcut={raycastShortcut(shortcuts.bindings[action.id])}
-                onAction={() =>
-                  entry.background && action.kind === "open"
-                    ? executeSpace(false)
-                    : execute(action.kind)
-                }
+                onAction={() => execute(action.kind)}
               />
             ))
           )}
