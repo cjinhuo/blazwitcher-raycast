@@ -173,6 +173,13 @@ for (const mode of ["chrome", "full-url"] as const) {
         spaceId: 3,
         spaceName: "Other",
       },
+      {
+        ...row("selected-tab", "tab", ego),
+        tabId: "91",
+        spaceId: 2,
+        background: true,
+      },
+      { ...row("other-tab", "tab", ego), tabId: "92", spaceId: 3 },
       row("ego-tab", "tab", ego),
       row("ego-history", "history", ego),
     ];
@@ -181,13 +188,13 @@ for (const mode of ["chrome", "full-url"] as const) {
       (await index.search("", "all", undefined, undefined, 2))
         .map(({ entry }) => entry.id)
         .sort(),
-      ["chrome-history", "chrome-tab", "space-2"],
+      ["chrome-history", "chrome-tab", "selected-tab", "space-2"],
     );
     assert.deepEqual(
       (await index.search("", "space", undefined, undefined, 2)).map(
         ({ entry }) => entry.id,
       ),
-      ["space-2"],
+      ["space-2", "selected-tab"],
     );
   });
 
@@ -221,7 +228,7 @@ for (const mode of ["chrome", "full-url"] as const) {
       assert.equal(polls, 1);
       assert.deepEqual(
         results.map((r) => r.entry.id),
-        [`space:${spaceId}`],
+        [`space:${spaceId}`, ...(spaceId === 4 ? ["active"] : [])],
       );
       assert.deepEqual(results[0].titleRanges, []);
       assert.deepEqual(results[0].urlRanges, []);

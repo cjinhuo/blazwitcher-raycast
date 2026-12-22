@@ -53,9 +53,11 @@ export class ChromePageIconAdapter implements BrowserIconAdapter {
     }
     const candidates = entries.filter(
       (entry) =>
-        entry.source !== "tab" &&
+        (entry.source !== "tab" || Boolean(entry.tabId)) &&
         !entry.incognito &&
         entry.profile &&
+        (entry.browserId ?? "chrome") ===
+          (entry.profile.browserId ?? "chrome") &&
         /^https?:\/\//i.test(entry.url),
     );
     const key = (profile: string, url: string) =>

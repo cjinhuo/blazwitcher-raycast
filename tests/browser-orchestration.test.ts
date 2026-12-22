@@ -641,7 +641,23 @@ test("switching browser filters reuses loaded data without reusing results from 
       }),
     );
     assert.equal((await run("chrome", "space")).total, 0);
-    assert.equal((await run(undefined, "space")).total, 1);
+    assert.deepEqual(
+      (await run(undefined, "space")).results
+        .map(({ entry }) => entry.id)
+        .sort(),
+      ["egolite:space:0", "egolite:tab:1"],
+    );
+    const exact = await service.search({
+      requestId: ++requestId,
+      query: "#0",
+      scope: "space",
+      offset: 0,
+      version,
+    });
+    assert.deepEqual(
+      exact.results.map(({ entry }) => entry.id),
+      ["egolite:space:0"],
+    );
     assert.equal(reads, 3);
   }
 });
@@ -930,4 +946,77 @@ test("merging equal timestamps preserves browser, profile and native order regar
       ],
     );
   }
+});
+
+test("Space 0 combines only its tabs with Chrome and refresh drops stale assignments", async () => {
+  let next = 0;
+  const service = new BrowserService(() => {}, {
+    ...readers,
+    readTabs: async (_private, _profiles, browserId) => ({
+      running: true,
+      tabs:
+        browserId === "chrome"
+          ? [tab]
+          : [
+              {
+                ...tab,
+                egoWindowName: "Work",
+                windowId: "1",
+                profile: profiles[0],
+                background: true,
+              },
+              {
+                ...tab,
+                id: "tab:2",
+                tabId: "2",
+                egoWindowName: "Other",
+                windowId: "2",
+                profile: profiles[0],
+              },
+            ],
+    }),
+    readSpaces: async () => ({
+      entries: [
+        {
+          ...space,
+          id: `space:${next}`,
+          spaceId: next,
+          spaceProfileId: "Default",
+        },
+        {
+          ...space,
+          id: "space:9",
+          spaceId: 9,
+          spaceProfileId: "Default",
+          spaceName: "Other",
+        },
+      ],
+      warnings: [],
+    }),
+  });
+  await service.configure(both);
+  const results = async (spaceId: number) =>
+    (
+      await service.search({
+        requestId: spaceId + 1,
+        version: service.snapshot().version,
+        scope: "all",
+        spaceId,
+        query: "project",
+        offset: 0,
+      })
+    ).results
+      .map(({ entry }) => entry.id)
+      .sort();
+  assert.deepEqual(await results(0), ["egolite:tab:1", "tab:1"]);
+  assert.deepEqual(
+    service.listSpaces().map((e) => e.spaceTabCount),
+    [1, 1],
+  );
+  next = 6;
+  await service.recheckTabs("egolite", true);
+  assert.deepEqual(await results(0), ["tab:1"]);
+  assert.deepEqual(await results(6), ["egolite:tab:1", "tab:1"]);
+  assert.deepEqual(await results(9), ["egolite:tab:2", "tab:1"]);
+  service.pause();
 });

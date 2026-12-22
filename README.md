@@ -30,7 +30,7 @@ You opened the weekly report in two accounts. Now you need the design review. Op
 
 The browser filter lasts for this command session. Choose **All Selected Browsers** to bring both back without retyping the query.
 
-To combine Chrome with one ego lite Space, press <kbd>⌘ K</kbd> → **Filter by Space** and choose a Space such as **Space #2 · Design Studio**. The list keeps all Chrome results and the selected Space metadata row, including its recent titles. ego lite's public API does not attach live tabs, bookmarks, or history to a background Space, so those records are not attributed to the selected Space. Choosing a Space returns the browser filter to **All Selected Browsers**. Choosing **Google Chrome** clears the Space filter.
+To search Chrome alongside one ego lite Space, press <kbd>⌘ K</kbd> → **Filter by Space** and choose a Space such as **Space #2 · Design Studio**. The list keeps Chrome matches plus foreground and background tabs and the summary for that Space. The filter hides ego lite bookmarks and history because those belong to a profile. Choose **All Spaces** to reset.
 
 ## Enable both browsers
 
@@ -66,7 +66,7 @@ Each browser has its own setting. Choose **Selected Profiles**, then add names o
 
 Keep ego lite running and install [ego-browser](https://github.com/citrolabs/ego-lite) at `~/.local/bin/ego-browser` or on Raycast’s `PATH`. You can skip this for tabs, bookmarks, and history.
 
-**Remember the report but forgot the Space name?** Type `/s xmzb`. Recent tab titles can match even when the name of the Space contains none of your keywords. Press <kbd>⌘ D</kbd> and use <kbd>↑</kbd> <kbd>↓</kbd> to compare the matches.
+**Remember the report but forgot the Space name?** Type `/s xmzb`. Search matches foreground and background tabs, Space names, and recent titles. Each linked tab shows its Space number on the right. Look for **Background** on tabs from a saved session.
 
 ![Four Spaces narrow to two recent-title matches. Compare their details and enter /s #4 to isolate Design Studio](media/find-spaces.gif)
 
@@ -75,10 +75,10 @@ Keep ego lite running and install [ego-browser](https://github.com/citrolabs/ego
 | ![User-controlled, pinned Design Studio with Design Review in its recent titles](media/space-preview.png) | ![Agent-controlled Product Launch with Release notes in its recent titles](media/space-launch.png) |
 | **Design Review** and **Mobile layouts** point to the design work.                                        | **Release notes** and **Rollout plan** point to the launch announcement.                           |
 
-- **Know the number?** Use `/s #4` for an exact match. Use `/s` alone to list Spaces. Run **Refresh Tabs and Spaces** from <kbd>⌘ K</kbd> to pick up changes.
-- **Ready to return?** On a live tab, <kbd>↵</kbd> switches directly to it. On a Space, <kbd>↵</kbd> brings ego lite forward. Press <kbd>⌥ S</kbd>, choose the Space in the grid, then select **Open Space**. Use <kbd>⌘ C</kbd> to copy a named Space’s name.
+- **Browse the tabs.** Use `/s` or choose **ego lite Spaces** at the top right to see tabs and Space summaries. Type `/s #4` or press <kbd>↵</kbd> on a summary with a tab count to see one Space. Run **Refresh Tabs and Spaces** from <kbd>⌘ K</kbd> after opening or closing tabs.
+- **Return to a page.** Press <kbd>↵</kbd> on a live tab to switch to it. On a background tab this brings ego lite forward. Press <kbd>⌥ S</kbd> there to choose the original Space. <kbd>⌘ C</kbd> copies the URL on a tab or the name on a named Space summary.
 
-The [Space interface](https://github.com/citrolabs/ego-lite/issues/843) provides recent titles but cannot activate arbitrary background Spaces directly. Blazwitcher reads the list without taking control of any Space.
+Blazwitcher reads the current local session and the [Space list](https://github.com/citrolabs/ego-lite/issues/843) without taking control. Background snapshots may lag. Tabs from indistinguishable Spaces remain searchable in `/s` but stay out of numbered filters. If session data is unavailable, live tabs and Space summaries still work. Site icons come from the matching browser profile’s cache. Missing icons use a generic fallback.
 
 ## Search tabs, bookmarks, and history
 
@@ -117,7 +117,7 @@ Press <kbd>⌘ K</kbd> → **Shortcut Settings**. With ego lite enabled, **Searc
 
 | Field                      | Enter       | Try it                                                             |
 | :------------------------- | :---------- | :----------------------------------------------------------------- |
-| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> keeps `xmzb` and shows just the two Spaces        |
+| **Search ego lite Spaces** | `cmd+opt+s` | <kbd>⌘ ⌥ S</kbd> keeps `xmzb` and searches Spaces and their tabs   |
 | **Filter by Browser**      | optional    | <kbd>⌘ K</kbd> → **Filter by Browser** narrows the current session |
 | **Filter by Space**        | action only | <kbd>⌘ K</kbd> → **Filter by Space** keeps Chrome plus one Space   |
 
@@ -173,6 +173,6 @@ Search runs locally. **Incognito Tabs** is off by default. If enabled, incognito
 
 ## Development and verification
 
-`npm run check` builds, type-checks, tests, and lints the extension. Run `npm run test:local` for local files and indexing, `npm run test:live` for running browsers, and `npm run test:spaces` for Space IDs, recent titles, and control state in both search modes. Live checks may trigger macOS Automation prompts.
+`npm run check` builds, type-checks, tests, and lints the extension. Run `npm run test:local` for local files and indexing, `npm run test:live` for running browsers, and `npm run test:spaces` for real tabs, icons, combined filters in both search modes, and Space ownership. Local checks may trigger macOS Automation prompts.
 
 [Contributing](CONTRIBUTING.md) · [Verification notes](docs/验证记录.md) · [Demo guide](docs/media-guide.md) · [Changelog](CHANGELOG.md) · [Browser edition](https://github.com/cjinhuo/blazwitcher) · [Search engine](https://github.com/cjinhuo/text-search-engine) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

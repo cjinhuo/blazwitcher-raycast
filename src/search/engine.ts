@@ -45,7 +45,9 @@ function indexEntry(
   else {
     if (
       entry.source === "tab" &&
-      (!originalTitle || !originalUrl || originalUrl.startsWith("chrome://"))
+      (!originalTitle ||
+        !originalUrl ||
+        (entry.browserId !== "egolite" && originalUrl.startsWith("chrome://")))
     )
       return undefined;
 

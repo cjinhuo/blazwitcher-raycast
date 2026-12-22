@@ -67,9 +67,7 @@ async function inspect() {
     spaces.results.some(
       ({ entry }) =>
         entry.browserId !== "egolite" ||
-        entry.spaceId === undefined ||
-        entry.tabId ||
-        entry.url,
+        (entry.tabId ? !entry.url : entry.spaceId === undefined || entry.url),
     )
   )
     throw new Error("Invalid Space result.");
@@ -88,9 +86,10 @@ async function inspect() {
       history: states.history.count,
       bookmarks: states.bookmark.count,
       tabsAndSpaces: states.tab.count,
-      spaces: spaces.total,
+      spaces: service.listSpaces().length,
       firstTabPage: {
-        spaces: visible.filter((row) => row.spaceId !== undefined).length,
+        spaces: visible.filter((row) => row.spaceId !== undefined && !row.tabId)
+          .length,
         chromeTabs: visible.filter(
           (row) => row.browserId === "chrome" && row.tabId,
         ).length,

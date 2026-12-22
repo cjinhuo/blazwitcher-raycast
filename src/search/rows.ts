@@ -34,7 +34,7 @@ export class SearchRows<
     if (spaceId === undefined) return true;
     const browserId = entry.browserId ?? entry.profile?.browserId ?? "chrome";
     if (browserId !== "egolite") return true;
-    return entry.source === "tab" && !entry.tabId && entry.spaceId === spaceId;
+    return entry.source === "tab" && entry.spaceId === spaceId;
   }
 
   get hasLegacyEntries() {
@@ -57,8 +57,7 @@ export class SearchRows<
     this.spaces = this.bySource.tab.filter(
       ({ entry }) =>
         entry.browserId === "egolite" &&
-        entry.spaceId !== undefined &&
-        !entry.tabId,
+        (entry.spaceId !== undefined || (!!entry.tabId && !entry.incognito)),
     );
   }
 

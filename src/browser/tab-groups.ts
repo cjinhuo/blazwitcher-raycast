@@ -1,5 +1,6 @@
 import { open, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { EgoSession } from "./ego-session";
 import type {
   BrowserEntry,
   ChromeTabGroup,
@@ -58,7 +59,7 @@ function groupMetadata(payload: Buffer): ChromeTabGroup | undefined {
 }
 
 /** 一次扫描同时还原标签的最终窗口与组。会话轮换或写入不完整时不推断归属。 */
-function parseSession(buffer: Buffer) {
+function parseSession(buffer: Buffer, ego?: EgoSession) {
   if (
     buffer.length < sessionHeaderSize ||
     buffer.toString("ascii", 0, 4) !== "SNSS" ||
@@ -77,6 +78,7 @@ function parseSession(buffer: Buffer) {
     if (size < 1 || end > buffer.length) return;
     const command = buffer[offset + 2];
     const payload = buffer.subarray(offset + 3, end);
+    ego?.read(command, payload);
     if (command === setTabWindowCommand) {
       if (payload.length !== 8) return;
       const windowId = payload.readInt32LE(0);
@@ -118,7 +120,7 @@ function parseSession(buffer: Buffer) {
     const group = groups.get(groupId);
     if (group) result.set(tabId, group);
   }
-  return { windows, groups: result };
+  return { windows, groups: result, ego };
 }
 
 export function parseTabGroups(buffer: Buffer): Map<string, ChromeTabGroup> {
@@ -148,7 +150,10 @@ async function latestSession(profile: Profile, minModifiedMs: number) {
       const buffer = Buffer.alloc(latest.size + 1);
       const { bytesRead } = await handle.read(buffer);
       if (bytesRead !== latest.size) return;
-      const session = parseSession(buffer.subarray(0, bytesRead));
+      const session = parseSession(
+        buffer.subarray(0, bytesRead),
+        profile.browserId === "egolite" ? new EgoSession() : undefined,
+      );
       if (session) return { ...session, profile, modified: latest.modified };
     } finally {
       await handle.close();
@@ -195,11 +200,12 @@ export async function enrichSessionTabs(
 ): Promise<BrowserEntry[]> {
   if (
     !Number.isFinite(minModifiedMs) ||
-    !tabs.some((tab) => !tab.incognito && tab.windowId && tab.tabId)
+    (!profiles.some((p) => p.browserId === "egolite") &&
+      !tabs.some((tab) => !tab.incognito && tab.windowId && tab.tabId))
   )
     return tabs;
   const sessions = await readSessions(profiles, minModifiedMs);
-  return tabs.map((tab) => {
+  const enriched = tabs.map((tab) => {
     const { tabId, windowId, browserId } = tab;
     if (tab.incognito || !tabId || !windowId || tab.source !== "tab")
       return tab;
@@ -209,9 +215,63 @@ export async function enrichSessionTabs(
         windows.get(tabId) === windowId,
     );
     if (matches.length !== 1) return tab;
-    const { profile, groups } = matches[0];
+    const { profile, groups, ego } = matches[0];
     if (tab.profile && tab.profile.path !== profile.path) return tab;
     const tabGroup = groups.get(tabId);
-    return { ...tab, profile, ...(tabGroup && { tabGroup }) };
+    const name = ego?.windowName(windowId);
+    return {
+      ...tab,
+      profile,
+      ...(tabGroup && { tabGroup }),
+      ...(name !== undefined && { egoWindowName: name }),
+    };
   });
+
+  if (!sessions.some(({ ego }) => ego)) return enriched;
+  // A newly opened live tab may not be flushed yet. Its window is known
+  // when a sibling from the same JXA enumeration has a verified SNSS pair.
+  const confirmed = new Map<string, BrowserEntry | undefined>();
+  for (const tab of enriched) {
+    if (!tab.windowId || tab.egoWindowName === undefined) continue;
+    const previous = confirmed.get(tab.windowId);
+    if (!confirmed.has(tab.windowId)) confirmed.set(tab.windowId, tab);
+    else if (previous?.profile !== tab.profile)
+      confirmed.set(tab.windowId, undefined);
+  }
+  for (const [i, tab] of enriched.entries()) {
+    if (
+      tab.browserId !== "egolite" ||
+      tab.incognito ||
+      tab.profile ||
+      !tab.windowId ||
+      !tab.tabId
+    )
+      continue;
+    const peer = confirmed.get(tab.windowId);
+    if (peer)
+      enriched[i] = {
+        ...tab,
+        profile: peer.profile,
+        egoWindowName: peer.egoWindowName,
+      };
+  }
+  const liveWindows = new Set(
+    tabs.flatMap((t) => (t.windowId ? [t.windowId] : [])),
+  );
+  const liveTabs = new Set(tabs.flatMap((t) => (t.tabId ? [t.tabId] : [])));
+  for (const { ego, profile, windows, groups } of sessions) {
+    if (!ego) continue;
+    // A visible window is authoritative even if the file still lists closed tabs.
+    for (const tab of ego.backgroundTabs(
+      profile,
+      windows,
+      liveWindows,
+      liveTabs,
+    )) {
+      const tabGroup = groups.get(tab.tabId!);
+      enriched.push(tabGroup ? { ...tab, tabGroup } : tab);
+      liveTabs.add(tab.tabId!);
+    }
+  }
+  return enriched;
 }

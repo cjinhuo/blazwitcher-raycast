@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { BrowserEntry } from "../types";
+import { isProfileId } from "./profiles";
 import { browserDefinition } from "./registry";
 
 const executeFile = promisify(execFile);
@@ -18,8 +19,8 @@ const cli = path.join(homedir(), ".local/bin/ego-browser");
 const prefix = "blazwitcher-spaces:";
 const listSpaces = `
 const spaces = await listTaskSpaces();
-console.log("${prefix}" + JSON.stringify(spaces.map(({ id, name, recentTabTitles, pinned, ownership }) =>
-  ({ id, name, recentTabTitles, pinned, ownership }))));
+console.log("${prefix}" + JSON.stringify(spaces.map(({ id, name, profileId, recentTabTitles, pinned, ownership }) =>
+  ({ id, name, profileId, recentTabTitles, pinned, ownership }))));
 `;
 
 function parseSpaces(output: string) {
@@ -41,13 +42,14 @@ function parseSpaces(output: string) {
           (title: unknown) => typeof title === "string" && title.trim(),
         )
       : [];
-    // 近期标题只参与搜索，不能凭标题、名称或 Profile 猜测对应的标签 ID。
     entries.push({
       browserId: "egolite",
       source: "tab",
       id: `space:${row.id}`,
       spaceId: row.id,
       spaceName: name,
+      ...(typeof row.profileId === "string" &&
+        isProfileId(row.profileId) && { spaceProfileId: row.profileId }),
       ...(row.pinned === true && { spacePinned: true }),
       ...((row.ownership === "user" ||
         row.ownership === "agent" ||
@@ -105,4 +107,79 @@ export async function readSpaces(
       ],
     };
   }
+}
+
+// The CLI identifies Spaces, SNSS identifies windows. Match only within a
+// profile. Never synthesize a tab from a title or rely on the CLI list order.
+function matchesRecentTitles(tabs: BrowserEntry[], titles: string[]) {
+  if (!titles.length) return false;
+  const available = tabs.map(({ title, url }) =>
+    title === url ? url.replace(/^https?:\/\/(www\.)?/i, "") : title,
+  );
+  for (const title of titles) {
+    const index = available.indexOf(title);
+    if (index < 0) return false;
+    available.splice(index, 1);
+  }
+  return true;
+}
+
+export function linkSpaceTabs(tabs: BrowserEntry[], spaces: BrowserEntry[]) {
+  const windows = new Map<string, BrowserEntry[]>();
+  for (const tab of tabs) {
+    if (
+      tab.incognito ||
+      !tab.profile ||
+      !tab.windowId ||
+      tab.egoWindowName === undefined
+    )
+      continue;
+    const key = JSON.stringify([tab.profile.id, tab.windowId]);
+    const group = windows.get(key) ?? [];
+    group.push(tab);
+    windows.set(key, group);
+  }
+  const candidates = new Map<BrowserEntry, BrowserEntry[][]>();
+  const claims = new Map<BrowserEntry[], number>();
+  for (const space of spaces) {
+    if (!space.spaceProfileId) continue;
+    const named = [...windows.values()].filter(
+      ([tab]) =>
+        tab.profile?.id === space.spaceProfileId &&
+        tab.egoWindowName === space.spaceName,
+    );
+    // A unique explicit name survives a site's title changing after restore.
+    // For unnamed and duplicate Spaces require the complete recent-title sample,
+    // including repetitions, and a unique match in both directions.
+    const uniqueName =
+      space.spaceName &&
+      named.length === 1 &&
+      !spaces.some(
+        (other) =>
+          other !== space &&
+          other.spaceProfileId === space.spaceProfileId &&
+          other.spaceName === space.spaceName,
+      );
+    const matching = uniqueName
+      ? named
+      : named.filter((group) =>
+          matchesRecentTitles(group, space.spaceRecentTitles ?? []),
+        );
+    candidates.set(space, matching);
+    for (const group of matching)
+      claims.set(group, (claims.get(group) ?? 0) + 1);
+  }
+  const linked = new Map<BrowserEntry, BrowserEntry>();
+  const summaries = spaces.map((space) => {
+    const groups = candidates.get(space);
+    if (groups?.length !== 1 || claims.get(groups[0]) !== 1) return space;
+    for (const tab of groups[0])
+      linked.set(tab, {
+        ...tab,
+        spaceId: space.spaceId,
+        spaceName: space.spaceName,
+      });
+    return { ...space, spaceTabCount: groups[0].length };
+  });
+  return { tabs: tabs.map((tab) => linked.get(tab) ?? tab), spaces: summaries };
 }
